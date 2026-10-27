@@ -125,7 +125,7 @@ class LLM:
             for attempt in range(self.cfg.max_retries + 1):
                 try:
                     fn = self._completion or _litellm().completion
-                    resp = fn(**args)
+                    resp = _call(fn, args)
                     self._account(prof.model, resp)
                     self._transcript(role, prof.model, args, resp)
                     return resp
@@ -241,6 +241,18 @@ class LLM:
     def text(self, role: str, messages: list[dict]) -> str:
         resp = self.complete(role, messages)
         return resp.choices[0].message.content or ""
+
+
+def _call(fn: Any, args: dict) -> Any:
+    try:
+        return fn(**args)
+    except ModuleNotFoundError as e:
+        # Some LiteLLM releases import the optional `mcp` package for every call with tools; their own switch
+        # skips that path. `args` keeps the flag, so retries of this call skip it too.
+        if e.name != "mcp" or "_skip_mcp_handler" in args:
+            raise
+        args["_skip_mcp_handler"] = True
+        return fn(**args)
 
 
 def _assistant_msg(msg: Any, calls: list[Any]) -> dict:

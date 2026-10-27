@@ -21,19 +21,21 @@
 #   merge_request_event  -> mrsentry:review  (AI review + ECR scan + overview) -> mrsentry:fix (child pipeline that
 #                           pushes the dependency fix into the MR, only when something is fixable)
 #   schedule             -> mrsentry:scheduled-fix (no review; scan latest image; open/refresh one fix MR)
+#
+# Jobs run in the `test` stage (GitLab does not expand variables in `stage:`). To move them, override in your
+# .gitlab-ci.yml, e.g.  `.mrsentry:base: { stage: security }`  and  `mrsentry:fix: { stage: security }`.
 
 variables:
   MRSENTRY_IMAGE: "registry.example.com/platform/mrsentry:full"   # override with your mirrored image
   MRSENTRY_ECR_IMAGE: ""
   MRSENTRY_FIX_WHEN: "on_success"        # or "manual" to require a click before the fix is pushed
   MRSENTRY_SCHEDULED_FIX: "true"
-  MRSENTRY_STAGE: "test"
 
 .mrsentry:base:
   image:
     name: $MRSENTRY_IMAGE
     entrypoint: [""]
-  stage: $MRSENTRY_STAGE
+  stage: test
   variables:
     GIT_DEPTH: "0"                       # full history so merge-base diffs and pushes work
   id_tokens:
@@ -65,7 +67,7 @@ mrsentry:review:
   allow_failure: true                    # set output.fail_on + allow_failure:false to block merges
 
 mrsentry:fix:
-  stage: $MRSENTRY_STAGE
+  stage: test
   needs:
     - job: mrsentry:review
       artifacts: true

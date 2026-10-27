@@ -104,3 +104,16 @@ def test_clean_schema_inlines_refs():
 
     s = _clean_schema(Outer.model_json_schema())
     assert "$defs" not in s and s["properties"]["inner"]["properties"]["x"]["type"] == "integer"
+
+
+def test_litellm_missing_mcp_module_is_bypassed():
+    seen = []
+
+    def fn(**kw):
+        seen.append(kw.get("_skip_mcp_handler"))
+        if not kw.get("_skip_mcp_handler"):
+            raise ModuleNotFoundError("No module named 'mcp'", name="mcp")
+        return response(calls=[tool_call("submit", {"answer": 1})])
+
+    assert LLM(cfg(), completion_fn=fn).structured("review", [], Out).answer == 1
+    assert seen == [None, True]

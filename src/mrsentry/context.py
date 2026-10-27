@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -97,10 +98,20 @@ class MRContext:
         return self.refs["head_sha"]
 
 
+VERSION_WAIT_S = 60.0
+
+
 def load_mr(gl: GitLabClient, project: str | int, iid: int) -> MRContext:
     proj = gl.project(project)
     mr = gl.mr(proj["id"], iid)
     versions = gl.mr_versions(proj["id"], iid)
+    # Right after a push GitLab updates the MR's sha first and computes the new diff version asynchronously.
+    deadline = time.monotonic() + VERSION_WAIT_S
+    while mr.get("sha") and (not versions or versions[0]["head_commit_sha"] != mr["sha"]) \
+            and time.monotonic() < deadline:
+        time.sleep(2)
+        mr = gl.mr(proj["id"], iid)
+        versions = gl.mr_versions(proj["id"], iid)
     if versions:
         v = versions[0]
         refs = {"base_sha": v["base_commit_sha"], "start_sha": v["start_commit_sha"],

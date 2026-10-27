@@ -118,6 +118,8 @@ variables:
   MRSENTRY_FIX_WHEN: on_success        # or manual: a human clicks before the fix is pushed
 ```
 
+   The jobs run in the `test` stage. To use another stage, override it in your `.gitlab-ci.yml` (`.mrsentry:base: { stage: security }` and `mrsentry:fix: { stage: security }`).
+
 4. **For periodic auto-fix MRs**, create a pipeline schedule (CI/CD → Schedules), e.g. nightly. Set `MRSENTRY_SCHEDULED_FIX=true` (the default).
 
 **What runs where:**

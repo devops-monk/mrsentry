@@ -19,8 +19,9 @@ from .context import (
     require_project,
 )
 from .report import render_overview, write_artifacts
-from .review.engine import ReviewEngine, ReviewResult
+from .review.engine import AnchoredFinding, ReviewEngine, ReviewResult
 from .review.publisher import Publisher, PublishReport
+from .review.schema import Finding
 
 log = logging.getLogger(__name__)
 
@@ -38,6 +39,48 @@ class FlowResult:
 
 def _fails(sev: Severity | None, threshold: Severity | None) -> bool:
     return bool(sev and threshold and sev.rank >= threshold.rank)
+
+
+UNCHANGED = "unchanged since last review"
+MAX_STATE_FINDINGS = 100
+
+
+def _state_findings(review: ReviewResult) -> dict:
+    """Compact copy of the current findings, so later incremental runs can carry them forward."""
+    out = []
+    for a in review.findings[:MAX_STATE_FINDINGS]:
+        f = a.finding.model_dump(mode="json", exclude={"suggestion"})
+        f["body"] = f["body"][:500]
+        out.append({"finding": f, "line": a.line, "side": a.side})
+    return {"findings": out, "summary": review.summary[:2000], "verdict": review.verdict}
+
+
+def _carry_forward(review: ReviewResult, prev: dict, publisher: Publisher) -> None:
+    """Files skipped as unchanged keep their earlier findings in the overview (counts, verdict, fail-on), unless a
+    human resolved the thread. Same fingerprints -> the publisher neither re-posts nor auto-resolves them."""
+    unchanged = {p for p, why in review.skipped_files if why == UNCHANGED}
+    if not unchanged or not prev.get("findings"):
+        return
+    resolved = {t.fingerprint for t in publisher.existing()[0] if t.resolved}
+    have = {a.fingerprint for a in review.findings}
+    carried = 0
+    for item in prev["findings"]:
+        try:
+            a = AnchoredFinding(Finding.model_validate(item["finding"]), None, item.get("line"),
+                                item.get("side", "new"))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if a.finding.file in unchanged and a.fingerprint not in resolved and a.fingerprint not in have:
+            review.findings.append(a)
+            have.add(a.fingerprint)
+            carried += 1
+    if not carried:
+        return
+    if not review.reviewed_files:  # nothing re-reviewed: the previous summary still describes the MR
+        review.summary = prev.get("summary") or review.summary
+        review.verdict = prev.get("verdict") or "comment"
+    elif prev.get("verdict") == "request_changes" or review.verdict == "approve":
+        review.verdict = prev.get("verdict") if prev.get("verdict") != "approve" else "comment"
 
 
 def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any = None,
@@ -79,6 +122,7 @@ def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any =
             # carry forward hashes for files skipped as unchanged
             merged_hashes = {**prev.get("diff_hashes", {}), **review.diff_hashes}
             review.diff_hashes = merged_hashes
+            _carry_forward(review, prev, publisher)
             current = gl.mr(ctx.project["id"], iid).get("sha")
             rep = publisher.publish(review.findings, reviewed_files=review.reviewed_files,
                                     max_inline=s.review.max_inline_comments, resolve_fixed=s.review.resolve_fixed,
@@ -94,7 +138,8 @@ def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any =
                                    usage=llm.usage.as_dict(), models=list(llm.usage.by_model),
                                    pipeline_status=pipeline_status, notes=res.messages)
         if review is None or review.findings or s.review.post_lgtm or security_md or (rep and rep.resolved):
-            state = {"head_sha": ctx.head_sha, "diff_hashes": review.diff_hashes if review else {}}
+            state = {"head_sha": ctx.head_sha, "diff_hashes": review.diff_hashes if review else {},
+                     **(_state_findings(review) if review else {})}
             publisher.upsert_overview(overview, state)
         res.review, res.publish = review, rep
         dotenv = {"MRSENTRY_REVIEW_FINDINGS": len(review.findings) if review else 0,

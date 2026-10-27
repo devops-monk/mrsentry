@@ -106,8 +106,12 @@ def test_rerun_is_idempotent_and_resolves_fixed(setup):
 
     # Second run: same diff -> incremental skip, no LLM calls, no duplicates, overview updated in place.
     holder["script"] = ScriptedLLM([])
-    flows.review_flow(s, repo_path=str(repo.root))
+    res = flows.review_flow(s, repo_path=str(repo.root))
     assert len(fake.finding_threads()) == 1 and len(fake.overview_notes()) == 1
+    # ...and the still-open finding is carried forward instead of the overview flipping to "Looks good"
+    assert len(res.review.findings) == 1
+    body = fake.overview_notes()[0]["body"]
+    assert "Looks good" not in body and SQLI["title"] in body and res.review.verdict == "request_changes"
 
     # Third run, full re-review, model no longer reports it -> thread resolved, still no duplicates.
     s.review.incremental = False

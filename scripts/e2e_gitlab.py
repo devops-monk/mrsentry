@@ -86,9 +86,14 @@ def mint_token() -> str:
                                                    "password": password}, timeout=30)
         if r.status_code == 200:
             break
+        if r.status_code in (400, 401) and "unsupported_grant_type" in r.text:
+            break
         time.sleep(10)
-    r.raise_for_status()
-    oauth = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    if r.status_code != 200:
+        # GitLab 18+ removed the password grant without OAuth client credentials.
+        raise SystemExit(f"[e2e] password grant failed ({r.status_code}); set MRSENTRY_E2E_GITLAB_TOKEN to an admin "
+                         "PAT, e.g. via `gitlab-rails runner` inside the GitLab container")
+    oauth ={"Authorization": f"Bearer {r.json()['access_token']}"}
     expires = (date.today() + timedelta(days=2)).isoformat()
     r = httpx.post(f"{URL}/api/v4/users/1/personal_access_tokens", headers=oauth, timeout=30,
                    json={"name": "mrsentry-e2e", "scopes": ["api", "write_repository"], "expires_at": expires})
