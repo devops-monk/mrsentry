@@ -37,6 +37,12 @@ class ToolError(Exception):
 
 HARD_DENY = re.compile(r"^(MRSENTRY_GITLAB_TOKEN|GITLAB_TOKEN|CI_JOB_TOKEN|CI_JOB_JWT.*|AWS_SECRET_ACCESS_KEY|"
                        r"AWS_SESSION_TOKEN|AWS_ACCESS_KEY_ID|AWS_WEB_IDENTITY_TOKEN_FILE|.*_ID_TOKEN)$")
+_EXTRA_DENY: set[str] = set()
+
+
+def deny_env(name: str) -> None:
+    """Add a variable (e.g. a custom gitlab.token_env) to the hard-deny list."""
+    _EXTRA_DENY.add(name)
 
 
 def scrubbed_env(extra_keep: set[str] | None = None) -> dict[str, str]:
@@ -44,7 +50,7 @@ def scrubbed_env(extra_keep: set[str] | None = None) -> dict[str, str]:
     the hard-deny list of GitLab/AWS credentials)."""
     keep = SAFE_ENV_KEEP | (extra_keep or set())
     env = {k: v for k, v in os.environ.items()
-           if not HARD_DENY.match(k) and (k in keep or not SENSITIVE_ENV.search(k))}
+           if not HARD_DENY.match(k) and k not in _EXTRA_DENY and (k in keep or not SENSITIVE_ENV.search(k))}
     env = {k: v for k, v in env.items() if not k.startswith("GIT_CONFIG_")}
     return env
 

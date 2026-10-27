@@ -174,7 +174,11 @@ class Repo:
     def push(self, refspec: str, *, force: bool = False) -> None:
         args = ["push", "-q", self.remote, refspec]
         if force:
-            args.insert(2, "--force-with-lease")
+            # Explicit lease against the tip we see on the remote now: a bare --force-with-lease compares with the
+            # remote-tracking ref, which the credential-free push remote never has ("stale info").
+            dst = refspec.split(":", 1)[-1]
+            tip = self.git("ls-remote", self.remote, dst, timeout=300).split()
+            args.insert(2, f"--force-with-lease={dst}:{tip[0] if tip else ''}")
         self.git(*args, timeout=900)
 
     def use_clean_remote(self, url: str, name: str = "mrsentry") -> None:

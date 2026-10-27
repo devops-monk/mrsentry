@@ -85,3 +85,21 @@ def test_reference_doc_covers_keys():
                 "output.fail_on"):
         assert f"`{key}`" in md
     assert "MRSENTRY_ECR__ON_STALE" in md
+
+
+def test_token_lookup_order_and_custom_env(tmp_path, monkeypatch):
+    s, _ = load_settings(environ={"GITLAB_TOKEN": "gl"})
+    assert s.gitlab.token == "gl"
+    s, _ = load_settings(environ={"GITLAB_TOKEN": "gl", "MRSENTRY_GITLAB_TOKEN": "ms"})
+    assert s.gitlab.token == "ms"
+    f = tmp_path / "c.yml"
+    f.write_text("gitlab:\n  token_env: COMPANY_GL_BOT\n")
+    s, w = load_settings(f, environ={"GITLAB_TOKEN": "gl", "COMPANY_GL_BOT": "company"})
+    assert s.gitlab.token == "company" and not w
+    s, w = load_settings(f, environ={"MRSENTRY_GITLAB__TOKEN_ENV": "NOPE"})
+    assert any("NOPE" in x for x in w)
+
+    from mrsentry.tools import scrubbed_env
+
+    monkeypatch.setenv("COMPANY_GL_BOT", "company")
+    assert "COMPANY_GL_BOT" not in scrubbed_env({"COMPANY_GL_BOT"})  # hard-denied once configured

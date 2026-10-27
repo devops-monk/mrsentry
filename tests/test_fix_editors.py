@@ -59,7 +59,8 @@ def test_maven_property_literal_and_pin(tmp_path):
     pom = tmp_path / "pom.xml"
     pom.write_text(POM)
     editors.edit_maven_pom(pom, [Change("org.yaml:snakeyaml", "1.33", "2.0", "direct", ["CVE-2022-1471"]),
-                                 Change("com.google.guava:guava", "31.1-jre", "32.0.0-jre", "direct", ["CVE-2023-2976"]),
+                                 Change("com.google.guava:guava", "31.1-jre", "32.0.0-jre", "direct",
+                                        ["CVE-2023-2976"]),
                                  Change("com.fasterxml.jackson.core:jackson-databind", "2.15.0", "2.15.4", "pin",
                                         ["CVE-2023-35116"])])
     x = pom.read_text()

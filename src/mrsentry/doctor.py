@@ -65,7 +65,8 @@ def run_doctor(s: Settings, *, offline: bool, llm_check: bool, echo: Callable[[s
         except Exception as e:
             res(False, "gitlab", str(e)[:300])
     else:
-        res(False, "gitlab", "gitlab.url / MRSENTRY_GITLAB_TOKEN not set", required=False)
+        res(False, "gitlab", "gitlab.url or token not set (MRSENTRY_GITLAB_TOKEN / GITLAB_TOKEN / gitlab.token_env)",
+            required=False)
 
     # LLM
     if llm_check:

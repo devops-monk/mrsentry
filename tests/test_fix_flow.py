@@ -124,9 +124,14 @@ def test_new_mr_flow_and_idempotent_refresh(env, monkeypatch):
     msg = git(bare, "log", "-1", "--format=%B", branch)
     assert "Mrsentry-Fix: " in msg and "Co-Authored-By" not in msg
     assert git(bare, "log", "-1", "--format=%an", branch) == "mrsentry-bot"
-    # second scheduled run with the same CVE set updates the same MR instead of opening a duplicate
+    # second scheduled run with the same CVE set updates the same MR instead of opening a duplicate; a later
+    # commit date guarantees a new commit, so the force-with-lease refresh of the bot branch is exercised
+    first = git(bare, "rev-parse", branch)
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2030-01-01T00:00:00Z")
+    monkeypatch.setenv("GIT_AUTHOR_DATE", "2030-01-01T00:00:00Z")
     flows.run_scheduled_flow(s)
     assert len([m for m in fake.mrs if m["state"] == "opened"]) == 1
+    assert git(bare, "rev-parse", branch) != first
 
 
 def test_existing_mr_push_with_parent_bump_fallback(env, monkeypatch):
@@ -198,3 +203,13 @@ def test_child_pipeline_generation(env):
     assert "mrsentry:fix" in yaml.safe_load(y)
     noop = flows.child_pipeline_yaml(scan, head_is_fix=True, fix_enabled=True, image="i", when="on_success")
     assert "mrsentry:no-fix-needed" in yaml.safe_load(noop)
+
+
+def test_existing_mr_from_parent_scan_report(env, monkeypatch, tmp_path):
+    fake, s, bare, holder, head = env
+    lock_sim(monkeypatch)
+    report = tmp_path / "parent-report.json"
+    report.write_text(json.dumps({"scan": fake_scan().to_json()}))
+    monkeypatch.setattr(flows, "ecr_scanner", lambda s: (_ for _ in ()).throw(AssertionError("must not hit ECR")))
+    res = flows.fix_flow(s, mode="existing-mr", scan_report=str(report))
+    assert res.fix.verify.ok and res.scan.profile.frequency == "SCAN_ON_PUSH"

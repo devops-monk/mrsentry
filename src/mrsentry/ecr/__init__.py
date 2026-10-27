@@ -156,6 +156,22 @@ class ScanResult:
             "mapping": self.mapping.to_json() if self.mapping is not None else None,
         }
 
+    @classmethod
+    def from_json(cls, d: dict) -> ScanResult:
+        """Rebuild from `to_json()` output (e.g. the parent job's mrsentry-report.json)."""
+        vulns = []
+        for v in d.get("vulnerabilities", []):
+            v = dict(v)
+            v["severity"] = Severity.parse(v["severity"])
+            vulns.append(Vulnerability(**{k: v[k] for k in Vulnerability.__dataclass_fields__ if k in v}))
+        r = cls(image_uri=d["image"], repository=d["repository"], tag=d.get("tag", ""), digest=d["digest"],
+                profile=ScanProfile(**d.get("profile", {})), source=d.get("source", ""),
+                scan_completed_at=_dt(d.get("scan_completed_at")), db_updated_at=_dt(d.get("db_updated_at")),
+                pushed_at=_dt(d.get("pushed_at")), status=d.get("status", ""), stale=d.get("stale", False),
+                stale_reason=d.get("stale_reason", ""), actions=list(d.get("actions", [])), vulnerabilities=vulns,
+                ignored=[(i["id"], i["reason"]) for i in d.get("ignored", [])])
+        return r
+
     def to_markdown(self) -> str:
         from ..report.security import scan_markdown
 

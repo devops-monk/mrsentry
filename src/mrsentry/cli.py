@@ -234,6 +234,8 @@ def fix(config: str | None = ConfigOpt, image: str | None = ImageOpt,
         allow_major: bool | None = typer.Option(None, "--allow-major/--no-allow-major"),
         llm_repair: bool | None = typer.Option(None, "--llm-repair/--no-llm-repair"),
         draft: bool | None = typer.Option(None, "--draft/--no-draft"),
+        scan_report: str | None = typer.Option(None, "--scan-report", help="Use a previous mrsentry-report.json "
+                                               "instead of querying ECR (used by the generated child fix job)."),
         repo_path: str | None = RepoPathOpt, dry_run: bool | None = DryRunOpt, output_dir: str | None = OutDirOpt,
         model: str | None = ModelOpt, verbose: bool = VerboseOpt) -> None:
     """Fix vulnerable dependencies: open a new MR or push into an existing MR."""
@@ -245,7 +247,7 @@ def fix(config: str | None = ConfigOpt, image: str | None = ImageOpt,
                                          dry_run=dry_run, out_dir=output_dir, extra=extra), verbose, model)
         from .flows import fix_flow
 
-        return _print_flow(fix_flow(s, repo_path=repo_path))
+        return _print_flow(fix_flow(s, repo_path=repo_path, scan_report=scan_report))
     _run(go)
 
 

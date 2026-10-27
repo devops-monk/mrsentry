@@ -124,11 +124,27 @@ def ecr_scanner(s: Settings):
     return ECRScanner(s.ecr)
 
 
-def scan_and_map(s: Settings, repo_root: Path | None, image: str | None = None):
-    """Run the ECR scan and (if a repo is available) map findings to code dependencies."""
+def load_scan_report(path: str | Path):
+    import json
+
+    from .ecr import ScanResult
+    from .errors import ConfigError
+
+    try:
+        data = json.loads(Path(path).read_text())
+    except (OSError, ValueError) as e:
+        raise ConfigError(f"cannot read scan report {path}: {e}") from e
+    scan = data.get("scan") if "scan" in data else data
+    if not scan:
+        raise ConfigError(f"{path} contains no scan section")
+    return ScanResult.from_json(scan)
+
+
+def scan_and_map(s: Settings, repo_root: Path | None, image: str | None = None, scan_report: str | None = None):
+    """Run the ECR scan (or load a previous report) and map findings to code dependencies."""
     from .deps import discover, map_vulnerabilities
 
-    scan = ecr_scanner(s).scan(image or s.ecr.image)
+    scan = load_scan_report(scan_report) if scan_report else ecr_scanner(s).scan(image or s.ecr.image)
     if repo_root is not None:
         graphs, notes = discover(repo_root, env_keep=set(s.fix.build_env_passthrough))
         scan.mapping = map_vulnerabilities(scan.vulnerabilities, graphs, allow_major=s.fix.allow_major_upgrades)
@@ -151,7 +167,7 @@ def scan_flow(s: Settings, *, repo_path: str | None = None, image: str | None = 
 
 
 def fix_flow(s: Settings, *, mode: str | None = None, repo_path: str | None = None,
-             image: str | None = None) -> FlowResult:
+             image: str | None = None, scan_report: str | None = None) -> FlowResult:
     from .fix import run_fix
     from .fix.deliver import deliver_existing_mr, deliver_new_mr
 
@@ -182,7 +198,7 @@ def fix_flow(s: Settings, *, mode: str | None = None, repo_path: str | None = No
             from .errors import GitError
 
             raise GitError("working tree is not clean; refusing to build a fix on top of local changes")
-        scan = scan_and_map(s, repo.path, image)
+        scan = scan_and_map(s, repo.path, image, scan_report)
         res.scan = scan
         if mode == "existing-mr" and head_is_bot_fix(repo):
             from .fix import fix_fingerprint
@@ -232,8 +248,13 @@ mrsentry:fix:
     GIT_DEPTH: "0"
     MRSENTRY_GITLAB__PROJECT: "{project}"
     MRSENTRY_GITLAB__MR_IID: "{iid}"
+  needs:
+    - pipeline: "{parent_pipeline}"
+      job: "{parent_job}"
+      artifacts: true
   script:
-    - mrsentry fix --mode existing-mr --image "{digest_uri}"
+    # reuses the parent job's scan report: no AWS credentials needed here, same findings as the review
+    - mrsentry fix --mode existing-mr --scan-report mrsentry-out/mrsentry-report.json
   artifacts:
     when: always
     paths: [mrsentry-out/]
@@ -252,14 +273,16 @@ mrsentry:no-fix-needed:
 
 
 def child_pipeline_yaml(scan, *, head_is_fix: bool, fix_enabled: bool, image: str, when: str,
-                        project: str | int = "", iid: int = 0) -> str:
+                        project: str | int = "", iid: int = 0, parent_pipeline: str = "",
+                        parent_job: str = "mrsentry:review") -> str:
     fixable = scan is not None and scan.fixable_count() > 0
     if not fixable or head_is_fix or not fix_enabled:
         reason = ("head commit is an mrsentry fix" if head_is_fix else
                   "fix disabled" if not fix_enabled else "no fixable High/Critical vulnerabilities")
         return CHILD_NOOP.format(image=image, reason=reason)
     w = "  when: manual\n  allow_failure: true\n" if when == "manual" else ""
-    return CHILD_FIX.format(image=image, digest_uri=scan.image_uri, when=w, project=project, iid=iid)
+    return CHILD_FIX.format(image=image, when=w, project=project, iid=iid, parent_pipeline=parent_pipeline,
+                            parent_job=parent_job)
 
 
 def run_mr_flow(s: Settings, *, repo_path: str | None = None, image: str | None = None,
@@ -293,7 +316,9 @@ def run_mr_flow(s: Settings, *, repo_path: str | None = None, image: str | None 
     res.scan = scan
     child = child_pipeline_yaml(scan, head_is_fix=head_fix, fix_enabled=s.fix.enabled,
                                 image=child_image or os.environ.get("MRSENTRY_IMAGE", "mrsentry:full"),
-                                when=fix_when, project=s.gitlab.project, iid=s.gitlab.mr_iid)
+                                when=fix_when, project=s.gitlab.project, iid=s.gitlab.mr_iid,
+                                parent_pipeline=os.environ.get("CI_PIPELINE_ID", ""),
+                                parent_job=os.environ.get("CI_JOB_NAME", "mrsentry:review"))
     out = Path(s.output.dir)
     out.mkdir(parents=True, exist_ok=True)
     (out / "fix-pipeline.yml").write_text(child)

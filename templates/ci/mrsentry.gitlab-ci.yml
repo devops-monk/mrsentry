@@ -1,0 +1,86 @@
+# mrsentry GitLab CI template.
+#
+# Include it from any project:
+#
+#   include:
+#     - project: platform/mrsentry          # or `remote: https://.../mrsentry.gitlab-ci.yml`
+#       ref: v0.1.0
+#       file: templates/ci/mrsentry.gitlab-ci.yml
+#   variables:
+#     MRSENTRY_ECR_IMAGE: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/orders-service   # optional: enables scan/fix
+#
+# Required CI/CD variables (Settings > CI/CD > Variables, masked):
+#   GITLAB_TOKEN            project/group access token or bot PAT: scopes api + write_repository, role Developer+
+#                           (MRSENTRY_GITLAB_TOKEN also works; other names: MRSENTRY_GITLAB__TOKEN_ENV=YOUR_VAR)
+#   LLM credentials         e.g. AZURE_OPENAI_API_KEY / ANTHROPIC_API_KEY, or Bedrock via AWS role
+#   MRSENTRY_CONFIG         (optional) path/`file` variable with org config YAML (see mrsentry.example.yml)
+# AWS (ECR + Bedrock): preferred GitLab OIDC -> set MRSENTRY_AWS_ROLE_ARN; otherwise runner instance profile / IRSA
+# / AWS_* variables are used through the standard credential chain.
+#
+# Flows:
+#   merge_request_event  -> mrsentry:review  (AI review + ECR scan + overview) -> mrsentry:fix (child pipeline that
+#                           pushes the dependency fix into the MR, only when something is fixable)
+#   schedule             -> mrsentry:scheduled-fix (no review; scan latest image; open/refresh one fix MR)
+
+variables:
+  MRSENTRY_IMAGE: "registry.example.com/platform/mrsentry:full"   # override with your mirrored image
+  MRSENTRY_ECR_IMAGE: ""
+  MRSENTRY_FIX_WHEN: "on_success"        # or "manual" to require a click before the fix is pushed
+  MRSENTRY_SCHEDULED_FIX: "true"
+  MRSENTRY_STAGE: "test"
+
+.mrsentry:base:
+  image:
+    name: $MRSENTRY_IMAGE
+    entrypoint: [""]
+  stage: $MRSENTRY_STAGE
+  variables:
+    GIT_DEPTH: "0"                       # full history so merge-base diffs and pushes work
+  id_tokens:
+    MRSENTRY_AWS_ID_TOKEN:
+      aud: sts.amazonaws.com
+  before_script:
+    - |
+      if [ -n "${MRSENTRY_AWS_ROLE_ARN:-}" ]; then
+        printf '%s' "$MRSENTRY_AWS_ID_TOKEN" > /tmp/mrsentry-web-identity
+        export AWS_ROLE_ARN="$MRSENTRY_AWS_ROLE_ARN" AWS_WEB_IDENTITY_TOKEN_FILE=/tmp/mrsentry-web-identity
+        export AWS_ROLE_SESSION_NAME="mrsentry-${CI_PROJECT_ID}-${CI_PIPELINE_ID}"
+      fi
+    - mrsentry version
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths: [mrsentry-out/]
+    reports:
+      codequality: mrsentry-out/gl-code-quality-report.json
+      dotenv: mrsentry-out/mrsentry.env
+  interruptible: true
+
+mrsentry:review:
+  extends: .mrsentry:base
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $MRSENTRY_DISABLE_REVIEW != "true"
+  script:
+    - mrsentry run mr ${MRSENTRY_ECR_IMAGE:+--image "$MRSENTRY_ECR_IMAGE"} --child-image "$MRSENTRY_IMAGE" --fix-when "$MRSENTRY_FIX_WHEN"
+  allow_failure: true                    # set output.fail_on + allow_failure:false to block merges
+
+mrsentry:fix:
+  stage: $MRSENTRY_STAGE
+  needs:
+    - job: mrsentry:review
+      artifacts: true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $MRSENTRY_ECR_IMAGE != "" && $MRSENTRY_DISABLE_REVIEW != "true"
+  trigger:
+    include:
+      - artifact: mrsentry-out/fix-pipeline.yml
+        job: mrsentry:review
+    strategy: depend
+  allow_failure: true
+
+mrsentry:scheduled-fix:
+  extends: .mrsentry:base
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $MRSENTRY_ECR_IMAGE != "" && $MRSENTRY_SCHEDULED_FIX == "true"
+  script:
+    - mrsentry run scheduled --image "$MRSENTRY_ECR_IMAGE"

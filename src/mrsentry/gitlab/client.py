@@ -25,7 +25,8 @@ class GitLabClient:
         if not url:
             raise GitLabError("GitLab URL is not configured (gitlab.url / CI_SERVER_URL)")
         if not token:
-            raise AuthError("GitLab token is not configured (MRSENTRY_GITLAB_TOKEN)")
+            raise AuthError("GitLab token is not configured: set MRSENTRY_GITLAB_TOKEN or GITLAB_TOKEN, "
+                            "or point gitlab.token_env at your own variable")
         self.base_url = url.rstrip("/")
         self.max_retries = max_retries
         self._http = httpx.Client(

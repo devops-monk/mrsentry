@@ -67,6 +67,8 @@ class GitLabConfig(_Model):
     url: str = Field("", description="GitLab base URL, e.g. https://gitlab.example.com. Defaults to $CI_SERVER_URL.")
     token: str = Field("", description="Bot token (project/group access token or PAT) with `api` + "
                        "`write_repository`. Prefer env MRSENTRY_GITLAB_TOKEN. CI_JOB_TOKEN cannot post notes.")
+    token_env: str = Field("", description="Name of the env var holding the token, if your CI already uses its own "
+                           "(e.g. `COMPANY_GITLAB_TOKEN`). Default lookup: MRSENTRY_GITLAB_TOKEN, then GITLAB_TOKEN.")
     verify_ssl: bool = Field(True, description="Verify TLS certificates.")
     ca_bundle: str = Field("", description="Path to a custom CA bundle for self-managed GitLab.")
     timeout_s: float = Field(30.0, description="HTTP timeout in seconds.")
@@ -359,6 +361,16 @@ def load_settings(
         settings = Settings.model_validate(data)
     except ValidationError as e:
         raise ConfigError(f"invalid configuration:\n{e}") from e
+    name = settings.gitlab.token_env
+    if name:
+        from .tools import deny_env
+
+        deny_env(name)  # never hand the token to build subprocesses, even via build_env_passthrough
+        if not env.get("MRSENTRY_GITLAB_TOKEN") and not (cli_overrides or {}).get("gitlab", {}).get("token"):
+            if not env.get(name):
+                warnings.append(f"gitlab.token_env={name} but ${name} is not set")
+            else:
+                settings.gitlab.token = env[name]
     return settings, warnings
 
 
