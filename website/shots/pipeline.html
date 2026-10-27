@@ -1,0 +1,41 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="shots.css"><style>
+.graph { display: flex; gap: 46px; align-items: flex-start; padding: 26px 8px; }
+.stage h4 { margin: 0 0 12px; font-size: 13px; color: #626168; text-transform: none; font-weight: 600; }
+.job { display: flex; align-items: center; gap: 10px; border: 1px solid #dcdcde; border-radius: 999px; padding: 7px 16px 7px 8px;
+  background: #fff; font-size: 13.5px; margin-bottom: 10px; min-width: 210px; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+.ok { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #108548; display: grid; place-items: center; color: #108548;
+  font-size: 11px; font-weight: 800; }
+.skip { border-color: #89888d; color: #89888d; }
+.child { border: 1px dashed #a4a3a8; border-radius: 10px; padding: 14px 16px 6px; background: #fbfafd; }
+.child .ch { font-size: 12px; color: #626168; margin-bottom: 10px; }
+.arrow { align-self: center; color: #a4a3a8; font-size: 22px; margin-top: 8px; }
+.sub { color: #89888d; font-size: 12px; margin-left: auto; }
+.legend { color: #626168; font-size: 13px; margin-top: 4px; }
+</style></head>
+<body>
+<div class="chrome"><i></i><i></i><i></i><span class="url">gitlab.example.com/payments/orders-service/-/pipelines/98213</span></div>
+<div class="topbar"><span class="logo"></span><span class="crumb">payments / orders-service / Pipelines / <b>#98213</b></span></div>
+<div class="page">
+  <h1 class="mr-title" style="font-size:19px">Merge request pipeline for !42 · <span style="color:#108548">passed</span></h1>
+  <div class="tabs"><span class="on">Pipeline</span><span>Needs</span><span>Jobs <em>5</em></span><span>Code Quality <em>2</em></span><span>Tests</span></div>
+  <div class="graph">
+    <div class="stage"><h4>build</h4>
+      <div class="job"><span class="ok">✓</span>build-image<span class="sub">3m 02s</span></div>
+      <div class="job"><span class="ok">✓</span>unit-tests<span class="sub">1m 48s</span></div>
+    </div>
+    <div class="stage"><h4>test</h4>
+      <div class="job"><span class="ok">✓</span>mrsentry:review<span class="sub">1m 37s</span></div>
+      <div class="job"><span class="ok">✓</span>mrsentry:fix<span class="sub">trigger</span></div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="stage"><h4>Downstream</h4>
+      <div class="child">
+        <div class="ch">child pipeline · generated from <code>mrsentry-out/fix-pipeline.yml</code></div>
+        <div class="job"><span class="ok">✓</span>mrsentry:fix<span class="sub">2m 54s</span></div>
+      </div>
+    </div>
+  </div>
+  <p class="legend">The review job writes the fix job into a child pipeline only when something is fixable. The child reuses the parent's scan report, so it needs no AWS credentials. Its commit carries a <code>Mrsentry-Fix</code> trailer, and the next pipeline sees it and does not start another fix.</p>
+</div>
+</body></html>

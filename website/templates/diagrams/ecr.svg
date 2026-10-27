@@ -1,0 +1,31 @@
+<svg viewBox="0 0 1100 380" role="img" aria-labelledby="ecr-t" xmlns="http://www.w3.org/2000/svg" style="font-family:var(--font)">
+  <title id="ecr-t">ECR freshness decision: detect scan type and frequency, then decide whether findings are fresh, and if stale rescan, scan locally, warn or fail.</title>
+  <defs>
+    <marker id="ecr-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0l10 5-10 5z" fill="var(--text-3)"/></marker>
+  </defs>
+  <g transform="translate(20 140)">
+    <rect width="230" height="100" rx="20" fill="var(--bg-elev)" stroke="var(--line-soft)"/>
+    <text x="115" y="40" text-anchor="middle" font-size="16" font-weight="700" fill="var(--text)">Detect scan profile</text>
+    <text x="115" y="62" text-anchor="middle" font-size="12.5" fill="var(--text-2)">registry rules → repo filters</text>
+    <text x="115" y="80" text-anchor="middle" font-size="12.5" fill="var(--text-2)">→ legacy scanOnPush</text>
+  </g>
+  {% set rows = [
+    (20, "#30b0c7", "Enhanced · Continuous", "Inspector re-evaluates on new CVEs", "Fresh, unless SCAN_ELIGIBILITY_EXPIRED", "#34c759", "use findings"),
+    (140, "#0a84ff", "Enhanced · On push", "re-scan cannot be triggered", "Stale when older than freshness_max_age", "#ff9f0a", "local Trivy / Grype"),
+    (260, "#8e8e93", "Basic · On push / manual", "mostly OS packages", "Stale when older than freshness_max_age", "#ff9f0a", "StartImageScan → local") ] %}
+  {% for y, c, title, sub, rule, rc, act in rows %}
+  <path d="M252 190 C 300 190, 300 {{ y + 50 }}, 342 {{ y + 50 }}" fill="none" stroke="var(--text-3)" stroke-width="1.5" marker-end="url(#ecr-a)"/>
+  <g transform="translate(346 {{ y }})">
+    <rect width="300" height="100" rx="20" fill="var(--bg-elev)" stroke="var(--line-soft)"/>
+    <circle cx="30" cy="50" r="9" fill="{{ c }}"/>
+    <text x="52" y="45" font-size="16" font-weight="700" fill="var(--text)">{{ title }}</text>
+    <text x="52" y="67" font-size="12.5" fill="var(--text-2)">{{ sub }}</text>
+  </g>
+  <path d="M648 {{ y + 50 }}h36" stroke="var(--text-3)" stroke-width="1.5" marker-end="url(#ecr-a)"/>
+  <g transform="translate(688 {{ y + 14 }})">
+    <rect width="392" height="72" rx="18" fill="color-mix(in srgb, {{ rc }} 12%, var(--bg-elev))" stroke="color-mix(in srgb, {{ rc }} 40%, transparent)"/>
+    <text x="20" y="31" font-size="13.5" fill="var(--text)">{{ rule }}</text>
+    <text x="20" y="53" font-size="13.5" font-weight="700" fill="var(--text)">if stale → {{ act }}</text>
+  </g>
+  {% endfor %}
+</svg>

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="docs">
+  <aside class="sidebar">
+    <details open>
+      <summary>Documentation</summary>
+      <h4>Documentation</h4>
+      <ul>
+      {% for href, title, desc in docs %}
+        <li><a href="{{ root }}{{ href }}"{% if page == href %} aria-current="page"{% endif %}>{{ title }}<small>{{ desc }}</small></a></li>
+      {% endfor %}
+      </ul>
+    </details>
+  </aside>
+  <main class="doc">
+    <div class="crumbs">Docs › {{ self.title() | replace(' · mrsentry', '') }}</div>
+    {% block content %}{% endblock %}
+    {% set ns = namespace(prev=none, next=none, found=false) %}
+    {% for d in docs %}
+      {% if ns.found and ns.next is none %}{% set ns.next = d %}{% endif %}
+      {% if d[0] == page %}{% set ns.found = true %}{% endif %}
+      {% if not ns.found %}{% set ns.prev = d %}{% endif %}
+    {% endfor %}
+    <nav class="pager">
+      {% if ns.prev %}<a href="{{ root }}{{ ns.prev[0] }}"><small>Previous</small>‹ {{ ns.prev[1] }}</a>{% else %}<span></span>{% endif %}
+      {% if ns.next %}<a class="next" href="{{ root }}{{ ns.next[0] }}"><small>Next</small>{{ ns.next[1] }} ›</a>{% endif %}
+    </nav>
+  </main>
+</div>
+{% endblock %}

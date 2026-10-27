@@ -1,0 +1,74 @@
+/* Mockup styling for website screenshots: a neutral, GitLab-like merge request UI. */
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif; color: #333238;
+  background: #fff; -webkit-font-smoothing: antialiased; }
+code, pre, .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+.chrome { height: 38px; background: #ececec; border-bottom: 1px solid #d4d4d4; display: flex; align-items: center;
+  padding: 0 14px; gap: 8px; }
+.chrome i { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+.chrome i:nth-child(1) { background: #ff5f57; } .chrome i:nth-child(2) { background: #febc2e; }
+.chrome i:nth-child(3) { background: #28c840; }
+.chrome .url { margin: 0 auto; background: #fff; border-radius: 6px; padding: 3px 80px; font-size: 12px; color: #666; }
+.topbar { height: 48px; border-bottom: 1px solid #dcdcde; display: flex; align-items: center; padding: 0 20px; gap: 14px;
+  background: #fbfafd; }
+.topbar .logo { width: 26px; height: 26px; border-radius: 7px; background: linear-gradient(135deg, #6e49cb, #fc6d26); }
+.topbar .crumb { color: #626168; font-size: 13px; }
+.topbar .crumb b { color: #333238; }
+.page { padding: 18px 28px 28px; }
+.mr-title { font-size: 22px; font-weight: 600; margin: 0 0 6px; }
+.mr-meta { color: #626168; font-size: 13px; display: flex; gap: 10px; align-items: center; margin-bottom: 14px; }
+.pill { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.pill.open { background: #c3e6cd; color: #24663b; }
+.pill.draft { background: #f5d9a8; color: #8f4700; }
+.label { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; color: #fff; margin-right: 4px; }
+.tabs { display: flex; gap: 22px; border-bottom: 1px solid #dcdcde; margin-bottom: 16px; font-size: 14px; }
+.tabs span { padding: 8px 0; color: #626168; }
+.tabs span.on { color: #333238; font-weight: 600; box-shadow: inset 0 -2px 0 #1f75cb; }
+.tabs em { font-style: normal; background: #ececef; border-radius: 999px; padding: 0 7px; font-size: 12px; margin-left: 4px; }
+
+.file { border: 1px solid #dcdcde; border-radius: 6px; overflow: hidden; }
+.file-head { background: #fbfafd; border-bottom: 1px solid #dcdcde; padding: 9px 14px; font-size: 13px; font-weight: 600;
+  display: flex; gap: 10px; align-items: center; }
+.file-head .stat { font-weight: 400; color: #626168; margin-left: auto; }
+.file-head .stat b { color: #108548; font-weight: 600; } .file-head .stat s { color: #dd2b0e; text-decoration: none; }
+table.diff { border-collapse: collapse; width: 100%; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; }
+table.diff td { padding: 0 10px; line-height: 21px; white-space: pre; }
+table.diff td.n { width: 46px; color: #89888d; text-align: right; user-select: none; background: #fafafa; }
+table.diff tr.add td { background: #ecfdf0; } table.diff tr.add td.n { background: #ddfbe6; }
+table.diff tr.del td { background: #fbe9eb; } table.diff tr.del td.n { background: #f9d7dc; }
+table.diff tr.hunk td { background: #f5f7fe; color: #626168; }
+.kw { color: #a626a4; } .str { color: #50a14f; } .fn { color: #4078f2; }
+
+.thread { margin: 6px 12px 12px 104px; border: 1px solid #dcdcde; border-radius: 6px; background: #fff;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; white-space: normal; box-shadow: 0 1px 3px rgba(0,0,0,.04); }
+.note { padding: 12px 16px; display: flex; gap: 12px; }
+.avatar { width: 32px; height: 32px; border-radius: 50%; flex: none; display: grid; place-items: center; color: #fff;
+  font-weight: 700; font-size: 13px; }
+.av-bot { background: linear-gradient(135deg, #0a84ff, #5e5ce6); }
+.av-h { background: #e9be74; color: #5b3a00; }
+.note-body { flex: 1; min-width: 0; font-size: 14px; line-height: 1.55; }
+.note-head { font-size: 13px; color: #626168; margin-bottom: 6px; }
+.note-head b { color: #333238; }
+.note-head .bot { background: #ececef; border-radius: 4px; padding: 0 5px; font-size: 11px; margin-left: 4px; }
+.note-body p { margin: 0 0 8px; }
+.note-body code { background: #f0f0f3; border-radius: 4px; padding: 1px 4px; font-size: 12.5px; }
+.note-body sub { color: #89888d; font-size: 11.5px; }
+.suggestion { border: 1px solid #dcdcde; border-radius: 6px; overflow: hidden; margin: 10px 0; font-size: 12.5px; }
+.suggestion .sh { background: #fbfafd; padding: 6px 12px; border-bottom: 1px solid #dcdcde; font-size: 12.5px;
+  display: flex; justify-content: space-between; color: #626168; }
+.suggestion .sh button { background: #1f75cb; color: #fff; border: 0; border-radius: 4px; padding: 2px 10px; font-size: 12px; }
+.suggestion pre { margin: 0; padding: 0; font-size: 12.5px; }
+.suggestion pre div { padding: 0 12px; line-height: 21px; }
+.suggestion .d { background: #fbe9eb; } .suggestion .a { background: #ecfdf0; }
+.reply { border-top: 1px solid #ececef; padding: 9px 16px; color: #89888d; font-size: 13px; background: #fbfafd;
+  display: flex; justify-content: space-between; }
+.reply .resolve { border: 1px solid #dcdcde; border-radius: 4px; padding: 1px 10px; color: #333238; background: #fff; }
+
+.md h2 { font-size: 20px; margin: 4px 0 10px; } .md h3 { font-size: 16px; margin: 18px 0 8px; }
+.md table { border-collapse: collapse; margin: 8px 0 12px; font-size: 13px; }
+.md th, .md td { border: 1px solid #dcdcde; padding: 5px 10px; text-align: left; }
+.md th { background: #fbfafd; }
+.md blockquote { margin: 6px 0; padding: 2px 12px; border-left: 3px solid #dcdcde; color: #626168; }
+.md a { color: #1f75cb; text-decoration: none; }
+.md details { margin-top: 10px; color: #626168; }

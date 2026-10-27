@@ -1,0 +1,138 @@
+{% extends "doc.html" %}
+{% block title %}GitLab pipelines · mrsentry{% endblock %}
+{% block description %}Set up mrsentry in GitLab CI: MR review pipelines, the dynamic child fix pipeline, scheduled fix MRs, tokens, variables and AWS OIDC.{% endblock %}
+{% block content %}
+<h1>GitLab pipelines</h1>
+<p class="lead">One <code>include:</code> gives every merge request an AI review. Add an ECR image to scan and fix vulnerabilities as well, and a pipeline schedule to get a fix MR every night.</p>
+
+<figure>
+  <div class="window"><img src="../static/img/pipeline.png" width="1280" height="520" alt="Merge request pipeline with mrsentry:review and a generated child pipeline running mrsentry:fix" loading="lazy"></div>
+  <figcaption>The review job decides whether a fix is needed. If it is, the fix runs in a generated child pipeline.</figcaption>
+</figure>
+
+<h2 id="setup">Setup in four steps</h2>
+<ol class="steps">
+  <li id="token"><b>Create a bot token</b>
+    <p>Use a <b>project access token</b> or <b>group access token</b>, or a dedicated bot user's personal access token.</p>
+    <ul>
+      <li>Scopes: <code>api</code> and <code>write_repository</code>.</li>
+      <li>Role: <b>Developer</b> or higher. It needs Maintainer only if fix commits must go to protected branches, and mrsentry deliberately avoids those.</li>
+      <li><code>CI_JOB_TOKEN</code> can't post notes or push, so don't use it.</li>
+    </ul>
+  </li>
+  <li><b>Add CI/CD variables</b> (Settings › CI/CD › Variables, masked)
+    <div class="table-wrap"><table>
+      <tr><th>Variable</th><th>Required</th><th>Purpose</th></tr>
+      <tr><td><code>GITLAB_TOKEN</code></td><td>yes</td><td>The bot token. <code>MRSENTRY_GITLAB_TOKEN</code> also works and wins if both are set. If your company already stores it under another name, set <code>MRSENTRY_GITLAB__TOKEN_ENV</code> to that name.</td></tr>
+      <tr><td>LLM credentials</td><td>yes</td><td>e.g. <code>ANTHROPIC_API_KEY</code> or <code>AZURE_OPENAI_API_KEY</code>. Bedrock uses the AWS role and needs no key.</td></tr>
+      <tr><td><code>MRSENTRY_CONFIG</code></td><td>no</td><td>A <b>File</b>-type variable holding your org config YAML (LLM profiles, verify commands, limits).</td></tr>
+      <tr><td><code>MRSENTRY_AWS_ROLE_ARN</code></td><td>for ECR / Bedrock</td><td>IAM role to assume through GitLab OIDC. Not needed on runners that already have an instance profile or IRSA.</td></tr>
+    </table></div>
+  </li>
+  <li><b>Include the template</b>
+<pre><code>include:
+  - project: platform/mrsentry          <span class="c"># where you host mrsentry, or `remote: https://…/mrsentry.gitlab-ci.yml`</span>
+    ref: main
+    file: templates/ci/mrsentry.gitlab-ci.yml
+
+variables:
+  MRSENTRY_IMAGE: registry.example.com/platform/mrsentry:full
+  MRSENTRY_ECR_IMAGE: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/orders-service   <span class="c"># optional: enables scan + fix</span>
+  MRSENTRY_FIX_WHEN: on_success          <span class="c"># or manual: a human clicks before the fix is pushed</span></code></pre>
+  </li>
+  <li><b>Schedule auto-fix MRs</b> (optional)
+    <p>Create a pipeline schedule under Build › Pipeline schedules (for example, nightly on <code>main</code>). The <code>mrsentry:scheduled-fix</code> job runs only for <code>schedule</code> pipelines and only when <code>MRSENTRY_ECR_IMAGE</code> is set.</p>
+  </li>
+</ol>
+
+<h2 id="variables">Template variables</h2>
+<div class="table-wrap"><table>
+  <tr><th>Variable</th><th>Default</th><th>Effect</th></tr>
+  <tr><td><code>MRSENTRY_IMAGE</code></td><td><code>registry.example.com/platform/mrsentry:full</code></td><td>Job image, and the image used by the generated child fix job. Point it at your mirrored image.</td></tr>
+  <tr><td><code>MRSENTRY_ECR_IMAGE</code></td><td>empty</td><td>ECR repository or URI. Empty means review only: no scan, no fix job, no scheduled fix.</td></tr>
+  <tr><td><code>MRSENTRY_FIX_WHEN</code></td><td><code>on_success</code></td><td><code>manual</code> makes the generated fix job wait for a click.</td></tr>
+  <tr><td><code>MRSENTRY_SCHEDULED_FIX</code></td><td><code>true</code></td><td>Set to <code>false</code> to disable the scheduled fix job.</td></tr>
+  <tr><td><code>MRSENTRY_DISABLE_REVIEW</code></td><td>unset</td><td><code>true</code> skips review and fix jobs in MR pipelines.</td></tr>
+  <tr><td><code>MRSENTRY_AWS_ROLE_ARN</code></td><td>unset</td><td>Enables the OIDC web-identity role assumption in <code>before_script</code>.</td></tr>
+</table></div>
+<p>Any configuration key can also be set as a CI variable using the <code>MRSENTRY_&lt;SECTION&gt;__&lt;KEY&gt;</code> form, for example <code>MRSENTRY_REVIEW__MIN_SEVERITY=high</code>. See the <a href="configuration.html">Configuration reference</a>.</p>
+
+<h2 id="jobs">What runs where</h2>
+<div class="table-wrap"><table>
+  <tr><th>Pipeline</th><th>Job</th><th>Does</th></tr>
+  <tr><td><code>merge_request_event</code></td><td><code>mrsentry:review</code></td><td>AI review, ECR scan, overview note, Code Quality report, <code>fix-pipeline.yml</code>.</td></tr>
+  <tr><td><code>merge_request_event</code></td><td><code>mrsentry:fix</code> (child)</td><td>Pushes a dependency-fix commit into the MR. It reuses the parent's scan report, so it needs no AWS credentials. It's skipped when nothing is fixable or the head is already a bot fix.</td></tr>
+  <tr><td><code>schedule</code></td><td><code>mrsentry:scheduled-fix</code></td><td>No review. Scans the latest image and opens or refreshes one fix MR.</td></tr>
+</table></div>
+<p>The jobs are <code>allow_failure: true</code> by default, so a review never blocks a merge. To gate merges on findings, set <code>output.fail_on: high</code> (exit code 1) and override <code>allow_failure: false</code> on <code>mrsentry:review</code>.</p>
+
+<h2 id="stage">Changing the stage</h2>
+<p>The jobs run in the <code>test</code> stage, because GitLab doesn't expand variables in <code>stage:</code>. To move them, override in your own <code>.gitlab-ci.yml</code>:</p>
+<pre><code>.mrsentry:base:
+  stage: security
+mrsentry:fix:
+  stage: security</code></pre>
+
+<h2 id="child">The generated child pipeline</h2>
+<p>When something is fixable, <code>mrsentry run mr</code> writes this file. The job uses <code>needs: pipeline:</code> to download the parent's artifacts and runs on the same commit:</p>
+<pre><code># generated by mrsentry
+mrsentry:fix:
+  image: registry.example.com/platform/mrsentry:full
+  stage: test
+  variables:
+    GIT_DEPTH: "0"
+    MRSENTRY_GITLAB__PROJECT: "1234"
+    MRSENTRY_GITLAB__MR_IID: "42"
+  needs:
+    - pipeline: "98213"
+      job: "mrsentry:review"
+      artifacts: true
+  script:
+    - mrsentry fix --mode existing-mr --scan-report mrsentry-out/mrsentry-report.json</code></pre>
+<p>Otherwise it writes a single <code>mrsentry:no-fix-needed</code> job that prints the reason: nothing fixable, fix disabled, or the head is already a bot fix.</p>
+
+<h2 id="oidc">AWS access with GitLab OIDC</h2>
+<p>The template requests an ID token with audience <code>sts.amazonaws.com</code>. When <code>MRSENTRY_AWS_ROLE_ARN</code> is set, it exports <code>AWS_ROLE_ARN</code> and <code>AWS_WEB_IDENTITY_TOKEN_FILE</code>, so boto3 (ECR) and LiteLLM (Bedrock) assume the role automatically, with no static keys.</p>
+<p>Trust policy for the role (replace the GitLab host and project path):</p>
+<pre><code>{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Principal": { "Federated": "arn:aws:iam::123456789012:oidc-provider/gitlab.example.com" },
+    "Action": "sts:AssumeRoleWithWebIdentity",
+    "Condition": {
+      "StringEquals": { "gitlab.example.com:aud": "sts.amazonaws.com" },
+      "StringLike":   { "gitlab.example.com:sub": "project_path:payments/orders-service:ref_type:*:ref:*" }
+    }
+  }]
+}</code></pre>
+<p>Least-privilege permissions policy:</p>
+<pre><code>{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Resource": "*",
+    "Action": [
+      "ecr:DescribeImages", "ecr:DescribeImageScanFindings", "ecr:DescribeRepositories",
+      "ecr:GetRegistryScanningConfiguration", "ecr:BatchGetRepositoryScanningConfiguration",
+      "ecr:StartImageScan",
+      "ecr:GetAuthorizationToken", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer",
+      "bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"
+    ]
+  }]
+}</code></pre>
+<p>The <code>GetAuthorizationToken</code>, <code>BatchGetImage</code> and <code>GetDownloadUrlForLayer</code> actions are needed only for the local Trivy/Grype fallback, which pulls the image. The <code>bedrock:</code> actions are needed only if you use Bedrock. Other credential sources work too: a runner instance profile, IRSA on Kubernetes runners, or <code>AWS_*</code> variables.</p>
+
+<h2 id="dotenv">Using results in later jobs</h2>
+<p>The template publishes <code>mrsentry-out/mrsentry.env</code> as a dotenv report, so later jobs can branch on the results:</p>
+<pre><code>notify-security:
+  needs: [mrsentry:review]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    - 'if [ "$MRSENTRY_REVIEW_MAX_SEVERITY" = "critical" ]; then ./notify.sh "Critical finding in !$CI_MERGE_REQUEST_IID"; fi'</code></pre>
+
+<h2 id="template">The full template</h2>
+<p>This is the file you include, shown exactly as it is in the repository:</p>
+<pre><code>{{ ci_template }}</code></pre>
+{% endblock %}

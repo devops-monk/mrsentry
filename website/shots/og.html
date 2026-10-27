@@ -1,0 +1,19 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+html, body { margin: 0; width: 1200px; height: 630px; }
+body { background: #000; color: #f5f5f7; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+  display: flex; flex-direction: column; justify-content: center; padding: 0 90px; position: relative; overflow: hidden; }
+body::before { content: ""; position: absolute; inset: 0;
+  background: radial-gradient(ellipse 45% 55% at 80% 50%, rgba(10,132,255,.35), transparent 70%),
+              radial-gradient(ellipse 35% 45% at 95% 15%, rgba(94,92,230,.35), transparent 70%); }
+.logo { display: flex; align-items: center; gap: 16px; font-size: 34px; font-weight: 600; position: relative; }
+.logo img { width: 56px; height: 56px; }
+h1 { font-size: 78px; line-height: 1.04; letter-spacing: -0.035em; margin: 34px 0 22px; position: relative; max-width: 900px; }
+h1 span { background: linear-gradient(90deg, #5e5ce6, #0a84ff 45%, #30b0c7); -webkit-background-clip: text; color: transparent; }
+p { font-size: 30px; color: #a1a1a6; margin: 0; position: relative; letter-spacing: -0.01em; }
+</style></head>
+<body>
+  <div class="logo"><img src="../static/img/logo.svg" alt="">mrsentry</div>
+  <h1>The AI reviewer that <span>reads the whole repo.</span></h1>
+  <p>GitLab MR review · ECR vulnerability auto-fix · any LLM</p>
+</body></html>

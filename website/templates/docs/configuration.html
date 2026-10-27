@@ -1,0 +1,41 @@
+{% extends "doc.html" %}
+{% block title %}Configuration reference · mrsentry{% endblock %}
+{% block description %}Every mrsentry configuration parameter with its environment variable, type, default and description.{% endblock %}
+{% block content %}
+<h1>Configuration reference</h1>
+<p class="lead">Every parameter mrsentry accepts, generated from the code. Each key can be set in YAML, as an environment variable, or for many keys, as a CLI flag.</p>
+
+<h2 id="precedence">Where settings come from</h2>
+<p>From highest to lowest priority:</p>
+<ol>
+  <li><b>CLI flags</b>, e.g. <code>--fail-on high</code> or <code>--model azure/gpt-4o</code>.</li>
+  <li><b>Environment variables</b> named <code>MRSENTRY_&lt;SECTION&gt;__&lt;KEY&gt;</code> (double underscore between levels). Values are parsed as YAML, so <code>MRSENTRY_REVIEW__EXCLUDE='["**/gen/**"]'</code> and <code>MRSENTRY_REVIEW__MAX_INLINE_COMMENTS=10</code> both work.</li>
+  <li><b>The repository's <code>.mrsentry.yml</code></b>, restricted to the keys marked <span class="badge">repo</span> below.</li>
+  <li><b>Org config</b> from <code>--config</code> or <code>MRSENTRY_CONFIG</code>.</li>
+  <li><b>Defaults.</b></li>
+</ol>
+<p>In GitLab CI, <code>CI_SERVER_URL</code>, <code>CI_PROJECT_ID</code> and <code>CI_MERGE_REQUEST_IID</code> fill in <code>gitlab.url</code>, <code>gitlab.project</code> and <code>gitlab.mr_iid</code> automatically. The GitLab token is looked up in <code>MRSENTRY_GITLAB_TOKEN</code>, then the variable named in <code>gitlab.token_env</code>, then <code>GITLAB_TOKEN</code>.</p>
+<div class="callout"><p><b>Useful commands</b></p><p><code>mrsentry config init</code> writes an annotated starter file. <code>mrsentry config show</code> prints the effective configuration with secrets redacted. <code>mrsentry config validate</code> checks it, including a repository's <code>.mrsentry.yml</code> with <code>--repo-dir</code>.</p></div>
+
+<p>On this page:
+{% for s in config %}<a href="#{{ s.id }}">{{ s.title }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
+
+{% for s in config %}
+<h2 id="{{ s.id }}">{{ s.title }}{% if s.id != "general" %} <code style="font-size:.6em;vertical-align:middle">{{ s.id }}.*</code>{% endif %}</h2>
+<p>{{ s.intro }}</p>
+<div class="table-wrap"><table>
+  <tr><th>Key</th><th>Type / default</th><th>Description</th></tr>
+  {% for r in s.rows %}
+  <tr id="{{ r.key }}">
+    <td><code>{{ r.key }}</code>{% if r.repo %} <span class="badge" title="Allowed in a repository's .mrsentry.yml">repo</span>{% endif %}<br><small style="color:var(--text-3);font-family:var(--mono);font-size:11.5px">{{ r.env }}</small></td>
+    <td><code>{{ r.type }}</code>{% if r.default %}<div class="dflt">{{ r.default }}</div>{% endif %}</td>
+    <td class="desc">{{ r.description | replace("`", "") }}</td>
+  </tr>
+  {% endfor %}
+</table></div>
+{% endfor %}
+
+<h2 id="example">Annotated example</h2>
+<p>This is the starter org config produced by <code>mrsentry config init</code>:</p>
+<pre><code>{{ example_config }}</code></pre>
+{% endblock %}

@@ -1,0 +1,222 @@
+{% extends "base.html" %}
+{% block title %}mrsentry · AI merge request review for GitLab{% endblock %}
+{% block body %}
+<main>
+<section class="hero">
+  <p class="eyebrow">AI code review for GitLab · <span class="new">vulnerability auto-fix for AWS ECR</span></p>
+  <h1>The AI reviewer that <span class="grad-text">reads the whole repo.</span></h1>
+  <p class="lede">Inline comments on the exact line, from a model that checked other files first. Container CVEs traced to the dependency that brings them in, then fixed.</p>
+  <div class="hero-ctas">
+    <a class="btn btn-primary" href="docs/index.html">Get started</a>
+    <a class="btn btn-ghost" href="docs/how-it-works.html">See how it works</a>
+  </div>
+  <p class="hero-meta">Self-managed GitLab · Amazon ECR · Bedrock, Azure OpenAI, Anthropic, OpenAI, LiteLLM, local models</p>
+  <div class="hero-shot reveal">
+    <div class="window"><img src="static/img/mr-inline.png" width="1280" height="900" alt="A mrsentry inline comment on a GitLab merge request diff, flagging an SQL injection with a one-click suggested fix"></div>
+  </div>
+</section>
+
+<section class="band" style="padding-top:40px">
+  <div class="wrap">
+    <div class="stats reveal">
+      <div class="stat"><b class="grad-text">0</b><span>duplicate comments on re-runs</span></div>
+      <div class="stat"><b class="grad-text">8</b><span>package managers it can fix</span></div>
+      <div class="stat"><b class="grad-text">6</b><span>kinds of LLM endpoint</span></div>
+      <div class="stat"><b class="grad-text">1</b><span>overview note, updated in place</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="features">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="kicker">Features</span>
+      <h2>Precision first.<br>Then everything else.</h2>
+      <p>mrsentry posts fewer, better comments. Each one is checked against your code before it reaches the merge request.</p>
+    </div>
+    <div class="tiles">
+      <article class="tile reveal">
+        <div class="icon i-blue">⌘</div>
+        <h3>Full-repository context</h3>
+        <p>It clones the repo at the exact MR head and reads the enclosing function, imports and related symbols. Before claiming anything about other files, it checks them with <code>read_file</code>, <code>grep</code> and <code>find_symbol</code>.</p>
+        <a class="more link-arrow" href="docs/review.html">How the review works</a>
+      </article>
+      <article class="tile reveal">
+        <div class="icon i-green">✓</div>
+        <h3>Evidence-verified findings</h3>
+        <p>Every finding has to quote the code it's about, and the quote is matched against the real line. If they don't match, the finding is dropped. A critic pass then removes noise and duplicates.</p>
+        <a class="more link-arrow" href="docs/review.html#verification">Verification</a>
+      </article>
+      <article class="tile reveal">
+        <div class="icon i-purple">↻</div>
+        <h3>Clean, idempotent threads</h3>
+        <p>Re-runs never post the same comment twice. When an issue is fixed, its thread is resolved. There's one overview note, edited in place, and diffs that haven't changed aren't reviewed again.</p>
+        <a class="more link-arrow" href="docs/review.html#reruns">Re-runs</a>
+      </article>
+      <article class="tile w6 reveal">
+        <div class="icon i-orange">◎</div>
+        <h3>Knows how fresh your ECR scan is</h3>
+        <p>It detects basic or enhanced scanning, and on-push or continuous, for each repository. Stale results get a rescan or a local Trivy/Grype scan, so teams on scan-on-push aren't working from old data.</p>
+        <a class="more link-arrow" href="docs/ecr.html">ECR scanning</a>
+      </article>
+      <article class="tile w6 reveal">
+        <div class="icon i-pink">⇢</div>
+        <h3>Finds the dependency behind every CVE</h3>
+        <p>Maps each finding to the exact path in your dependency graph across Maven, Gradle, npm, pnpm, yarn, Poetry, uv and pip, whether it's a direct dependency or five levels deep.</p>
+        <a class="more link-arrow" href="docs/fixing.html">Dependency mapping</a>
+      </article>
+      <article class="tile w8 reveal">
+        <div class="icon i-teal">⚙︎</div>
+        <h3>Fixes that are proven, not guessed</h3>
+        <p>It upgrades the smallest version that fixes the issue, preferring a bump of the direct parent and pinning only when it has to. Then it regenerates lockfiles, re-resolves the graph to prove the vulnerable version is gone, and runs your build. If the upgrade breaks the build, the AI repairs it inside a sandbox.</p>
+        <a class="more link-arrow" href="docs/fixing.html#verify">Verify and repair</a>
+      </article>
+      <article class="tile w4 reveal">
+        <div class="icon i-gray">◇</div>
+        <h3>Secure by design</h3>
+        <p>Agent tools are confined to the checkout. Build commands never see your GitLab or AWS credentials. Repo config from the MR can't redirect your LLM.</p>
+        <a class="more link-arrow" href="docs/security.html">Security model</a>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap split">
+    <div class="reveal">
+      <span class="kicker">The overview</span>
+      <h2>One note that tells the whole story.</h2>
+      <p class="big">A verdict, a summary of the change, severity counts, and links to every thread. Below that, a security section showing how ECR scans this repository, how old the data is, and which dependency brings in each CVE.</p>
+      <ul class="checks">
+        <li><b>Edited in place.</b> It's never reposted, so the MR timeline stays readable.</li>
+        <li><b>Honest about freshness.</b> Shows the scan type, frequency and last scan time.</li>
+        <li><b>Machine-readable too.</b> Also writes GitLab Code Quality, SARIF, JSON and dotenv.</li>
+      </ul>
+    </div>
+    <div class="window reveal"><img src="static/img/mr-overview.png" width="1280" height="1010" alt="The mrsentry overview note: verdict, severity table, findings with thread links, and a container vulnerability table with dependency paths" loading="lazy"></div>
+  </div>
+</section>
+
+<section class="band dark">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="kicker" style="color:#ff9f0a">Dependency intelligence</span>
+      <h2>A CVE in the image is <span class="grad-warm">a line in your manifest.</span></h2>
+      <p>mrsentry follows a vulnerable package back through the dependency graph to the manifest you own, then picks the least invasive fix.</p>
+    </div>
+    <div class="reveal" style="max-width:1000px;margin:0 auto">{% include "diagrams/dep-path.svg" %}</div>
+  </div>
+</section>
+
+<section class="band alt">
+  <div class="wrap split flip">
+    <div class="reveal">
+      <span class="kicker">Auto-fix</span>
+      <h2>Delivered the way your team works.</h2>
+      <p class="big">Choose per pipeline: open a <b>new fix MR</b>, or push the fix <b>straight into the MR</b> under review.</p>
+      <ul class="checks">
+        <li><b>One MR per CVE set.</b> Re-runs refresh it. A new CVE set closes the old MR.</li>
+        <li><b>No force pushes</b> into your branches. Protected branches and forks are handled.</li>
+        <li><b>Built-in loop guard.</b> The bot's own commit never starts another fix.</li>
+        <li><b>Unverified fixes open as Draft</b>, labelled <code>mrsentry::needs-human</code>.</li>
+      </ul>
+    </div>
+    <div class="window reveal"><img src="static/img/fix-mr.png" width="1280" height="880" alt="A fix merge request opened by mrsentry listing upgraded packages, how each was fixed, and verification results" loading="lazy"></div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="kicker">Amazon ECR</span>
+      <h2>Scan-on-push or continuous.<br>It adapts.</h2>
+      <p>Teams configure ECR differently. mrsentry reads the effective configuration for each repository and decides how far to trust the findings.</p>
+    </div>
+    <div class="reveal" style="max-width:1100px;margin:0 auto">{% include "diagrams/ecr.svg" %}</div>
+    <p class="reveal" style="text-align:center;margin-top:30px"><a class="link-arrow" href="docs/ecr.html">Freshness rules in detail</a></p>
+  </div>
+</section>
+
+<section class="band alt" id="llm">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="kicker">Bring your own model</span>
+      <h2>Any LLM. Your rules.</h2>
+      <p>Named profiles, a different model per task, automatic fallbacks and a hard cost limit for each run. API keys stay in environment variables.</p>
+    </div>
+    <div class="reveal" style="max-width:1000px;margin:0 auto">{% include "diagrams/llm-hub.svg" %}</div>
+    <div class="split" style="margin-top:56px">
+      <div class="reveal">
+        <h2 style="font-size:34px">Switch models with one line.</h2>
+        <p class="big">Use a strong model for the review, a cheaper one for the critic pass, and keep a LiteLLM proxy as a fallback for rate limits.</p>
+        <a class="btn btn-ghost" href="docs/llm.html">Provider recipes</a>
+      </div>
+      <pre class="code-card reveal"><span class="k">llm:</span>
+  <span class="k">profiles:</span>
+    <span class="v">default</span>:
+      <span class="k">model:</span> <span class="s">bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0</span>
+    <span class="v">azure</span>:
+      <span class="k">model:</span> <span class="s">azure/gpt-4o-review</span>
+      <span class="k">api_base:</span> <span class="s">https://acme.openai.azure.com</span>
+      <span class="k">api_key_env:</span> <span class="s">AZURE_OPENAI_API_KEY</span>
+    <span class="v">proxy</span>:
+      <span class="k">model:</span> <span class="s">litellm_proxy/claude-sonnet</span>
+      <span class="k">api_base:</span> <span class="s">https://litellm.internal</span>
+  <span class="k">roles:</span> { <span class="k">review:</span> default, <span class="k">summarize:</span> azure }
+  <span class="k">fallbacks:</span> [proxy]
+  <span class="k">max_cost_usd_per_run:</span> <span class="g">5</span></pre>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="kicker">GitLab CI</span>
+      <h2>Two pipelines. One include.</h2>
+      <p>Merge request pipelines review the change and fix it inside the MR. Scheduled pipelines open a fix MR from the latest image scan without running a review.</p>
+    </div>
+    <div class="reveal" style="max-width:1100px;margin:0 auto 56px">{% include "diagrams/pipelines.svg" %}</div>
+    <div class="split">
+      <pre class="code-card reveal"><span class="k">include:</span>
+  - <span class="k">project:</span> <span class="s">platform/mrsentry</span>
+    <span class="k">ref:</span> <span class="s">main</span>
+    <span class="k">file:</span> <span class="s">templates/ci/mrsentry.gitlab-ci.yml</span>
+
+<span class="k">variables:</span>
+  <span class="k">MRSENTRY_IMAGE:</span> <span class="s">registry.example.com/mrsentry:full</span>
+  <span class="c"># ECR repo name or full URI; enables scan + fix</span>
+  <span class="k">MRSENTRY_ECR_IMAGE:</span> <span class="s">orders-service</span>
+  <span class="k">MRSENTRY_FIX_WHEN:</span> <span class="s">on_success</span>  <span class="c"># or manual</span></pre>
+      <div class="reveal">
+        <div class="window"><img src="static/img/pipeline.png" width="1280" height="520" alt="A GitLab merge request pipeline with the mrsentry review job and a generated child pipeline running the fix job" loading="lazy"></div>
+        <p style="margin-top:20px"><a class="link-arrow" href="docs/gitlab-ci.html">Set up the pipelines</a></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band alt">
+  <div class="wrap split flip">
+    <div class="reveal">
+      <span class="kicker">Install</span>
+      <h2>One command on any Linux runner.</h2>
+      <p class="big">Debian, Ubuntu, Amazon Linux 2 and 2023, RHEL and macOS. The installer sets up its own Python, so the distro's version doesn't matter. There are also <code>slim</code> and <code>full</code> Docker images with every toolchain included.</p>
+      <p>Run <code>mrsentry doctor</code> to check your token scopes, LLM access, AWS identity and ECR scanning setup in a few seconds.</p>
+      <a class="btn btn-ghost" href="docs/installation.html">Installation options</a>
+    </div>
+    <div class="window reveal"><img src="static/img/terminal.png" width="1100" height="700" alt="Terminal output of mrsentry doctor and mrsentry ecr status" loading="lazy"></div>
+  </div>
+</section>
+
+<section class="cta">
+  <h2>Ship safer merge requests<br><span class="grad-text">starting today.</span></h2>
+  <p>Install it, add a token, and run your first review in under five minutes.</p>
+  <div class="install-line"><code>curl -fsSL https://raw.githubusercontent.com/devops-monk/mrsentry/main/install.sh | sh</code></div>
+  <div class="hero-ctas" style="margin-top:30px">
+    <a class="btn btn-primary" href="docs/index.html">Read the docs</a>
+    <a class="btn btn-ghost" href="{{ repo_url }}">View on GitHub</a>
+  </div>
+</section>
+</main>
+{% endblock %}

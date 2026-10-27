@@ -1,0 +1,82 @@
+{% extends "doc.html" %}
+{% block title %}AI code review · mrsentry{% endblock %}
+{% block description %}How mrsentry reviews merge requests: repository context, agent tools, evidence verification, critic pass, guidelines and re-runs.{% endblock %}
+{% block content %}
+<h1>AI code review</h1>
+<p class="lead">mrsentry is built to post fewer, better comments: each one is anchored to the right line, backed by evidence, and never repeated.</p>
+
+<figure class="diagram">{% include "diagrams/review-flow.svg" %}</figure>
+
+<figure>
+  <div class="window"><img src="../static/img/mr-inline.png" width="1280" height="900" alt="Inline mrsentry comment with severity, guideline id, CWE, explanation and a suggested change" loading="lazy"></div>
+  <figcaption>An inline finding: severity, category, guideline id and CWE, an explanation that cites another file, and a one-click suggestion.</figcaption>
+</figure>
+
+<h2 id="context">What the model sees</h2>
+<p>For each review unit, mrsentry builds context without calling the LLM:</p>
+<ul>
+  <li><b>An annotated diff.</b> Every line is prefixed with its <code>(old,new)</code> line numbers, so the model reports accurate positions.</li>
+  <li><b>The enclosing function or class</b> of each change, located with tree-sitter when the <code>treesitter</code> extra is installed and a fast heuristic otherwise.</li>
+  <li><b>Imports and referenced symbols</b> from the changed file.</li>
+  <li><b>Matching guideline rules</b> for the file type, and your team conventions from <code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>.mrsentry/REVIEW.md</code>, <code>CONTRIBUTING.md</code>, <code>CODING_GUIDELINES.md</code> and <code>docs/architecture.md</code>.</li>
+  <li><b>The MR title and description</b>, plus an overview of every file changed in the MR.</li>
+</ul>
+<p>Files are ordered by risk. Paths that mention auth, login, tokens, crypto, sessions, permissions, payments, SQL or queries go first, then the largest changes. Files with more than <code>review.max_file_diff_lines</code> changed lines are reviewed one group of hunks at a time. Up to <code>review.concurrency</code> units run in parallel.</p>
+
+<h2 id="tools">Agent tools</h2>
+<p>With <code>review.agent.enabled</code> on (the default), the model can call read-only tools before answering. For example, it can check that a function it suspects is never null-checked really isn't, or confirm where a value comes from:</p>
+<div class="table-wrap"><table>
+  <tr><th>Tool</th><th>What it does</th></tr>
+  <tr><td><code>read_file(path, start, end)</code></td><td>Reads a range of lines, with line numbers.</td></tr>
+  <tr><td><code>list_dir(path)</code>, <code>glob(pattern)</code></td><td>Explores the tree.</td></tr>
+  <tr><td><code>grep(pattern, glob)</code></td><td>ripgrep if installed, with a pure-Python fallback.</td></tr>
+  <tr><td><code>find_symbol(name)</code></td><td>Finds where a function, class or variable is defined.</td></tr>
+  <tr><td><code>git(args)</code></td><td>Read-only <code>show</code>, <code>log</code>, <code>diff</code>, <code>blame</code>, <code>ls-files</code>, <code>grep</code>, <code>status</code>, <code>rev-parse</code>.</td></tr>
+</table></div>
+<p>Tools are confined to the checkout, and symlinks can't escape it. They are limited by <code>review.agent.max_steps</code>, <code>tool_timeout_s</code> and <code>max_tool_output_chars</code>. Findings confirmed with tools are marked <i>verified with repo tools</i>.</p>
+
+<h2 id="verification">Verification and the critic pass</h2>
+<ol>
+  <li><b>Structured output.</b> Findings come back through a forced tool call and are validated against a schema. Invalid output gets one automatic repair round. Models without tool calling use a JSON-text fallback.</li>
+  <li><b>Evidence check.</b> Each finding must quote the code on its line. If the quote doesn't match the real line, the finding is dropped and recorded in the JSON report with the reason.</li>
+  <li><b>Thresholds.</b> Findings below <code>review.min_confidence</code> are dropped, as are findings below <code>review.min_severity</code>. The exception is security findings, which are kept down to <i>low</i>. Categories outside <code>review.categories</code> are dropped too, but <i>security</i>, <i>bug</i> and anything rated high or above are always kept.</li>
+  <li><b>Critic pass</b> (<code>review.summarizer</code>). A second model call, which can use a different profile, removes noise and duplicates, corrects severities, and writes the overall summary and verdict.</li>
+  <li><b>Cap.</b> At most <code>review.max_inline_comments</code> inline comments are posted, highest severity first. The rest go into the overview.</li>
+</ol>
+
+<h2 id="suggestions">Suggestions</h2>
+<p>When the model can write a drop-in replacement for the commented lines, mrsentry posts a GitLab <code>suggestion</code> block, so the fix can be applied with one click. Fixes that can't be applied directly are shown as plain code. Turn this off with <code>review.suggestions: false</code>.</p>
+
+<h2 id="reruns">Re-runs and thread lifecycle</h2>
+<ul>
+  <li>Every finding has a <b>fingerprint</b> built from the file, category, normalized evidence and guideline. It's stored in a hidden marker in the comment, and a finding that already has a thread is never posted again.</li>
+  <li>If a finding no longer appears when its file is re-reviewed, the bot replies <i>"No longer detected"</i> and <b>resolves the thread</b> (<code>review.resolve_fixed</code>).</li>
+  <li>With <code>review.incremental</code> (the default), files whose diff is byte-identical to the last reviewed version are skipped. Their open findings still count in the overview, unless a person resolved the thread.</li>
+  <li>Use <code>--full</code> to re-review everything, and <code>mrsentry clear</code> to remove all bot notes from an MR.</li>
+</ul>
+
+<h2 id="guidelines">Guidelines</h2>
+<p>Guidelines are short rules with ids that the reviewer applies, and findings cite them (<code>guideline_id</code>). Bundled packs: <code>general</code>, <code>java</code>, <code>python</code>, <code>typescript</code>. Add your own in <code>.mrsentry/guidelines.yml</code>:</p>
+<pre><code>- id: ACME-SQL-01
+  title: Use the query builder for dynamic SQL
+  severity: high
+  category: security
+  files: ["src/**/*.py"]
+  description: Raw SQL strings with interpolation are forbidden; use db.query().where(...).
+  bad: cur.execute(f"SELECT * FROM t WHERE id = {id}")
+  good: db.query(T).where(T.id == id)
+
+- id: PY-005          <span class="c"># same id as a bundled rule: overrides it</span>
+  disabled: true      <span class="c"># ...or turns it off</span></code></pre>
+<p>Choose which packs load with <code>review.guidelines</code>. Entries can be <code>bundled:&lt;name&gt;</code>, <code>repo:&lt;path&gt;</code> or an absolute path. Free-form team instructions go in <code>review.extra_instructions</code>, and the comment language is set with <code>review.language</code>.</p>
+
+<h2 id="repo-config">Per-repository settings</h2>
+<p>A repository can tune the review with its own <code>.mrsentry.yml</code>. Because that file comes from the MR branch, only behaviour keys are accepted: categories, severity and confidence thresholds, comment cap, include/exclude globs, guidelines, extra instructions, language, suggestions, draft handling and LGTM notes. See <a href="security.html#repo-config">Security model</a> for the full list.</p>
+<pre><code><span class="c"># .mrsentry.yml in your repository</span>
+review:
+  min_severity: high
+  max_inline_comments: 10
+  exclude: ["**/migrations/**", "**/*.generated.ts"]
+  extra_instructions: |
+    We use Result types instead of exceptions in src/core. Flag new raise statements there.</code></pre>
+{% endblock %}

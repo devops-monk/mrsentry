@@ -1,0 +1,62 @@
+{% extends "doc.html" %}
+{% block title %}Troubleshooting · mrsentry{% endblock %}
+{% block description %}mrsentry doctor, exit codes, output artifacts and fixes for common errors.{% endblock %}
+{% block content %}
+<h1>Troubleshooting</h1>
+<p class="lead">Start with <code>mrsentry doctor</code>. It checks configuration, tools, GitLab access and token scopes, the LLM, and AWS/ECR in one pass.</p>
+
+<h2 id="doctor">mrsentry doctor</h2>
+<pre><code>mrsentry doctor            <span class="c"># everything</span>
+mrsentry doctor --offline  <span class="c"># config + local tools only</span>
+mrsentry doctor --no-llm   <span class="c"># skip the test prompt</span></code></pre>
+<p><code>✔</code> means the check passed, <code>✘</code> means a required check failed, and <code>!</code> marks an optional item that's missing, such as a toolchain you don't use.</p>
+
+<h2 id="exit-codes">Exit codes</h2>
+<div class="table-wrap"><table>
+  <tr><th>Code</th><th>Meaning</th><th>What to do</th></tr>
+  <tr><td><code>0</code></td><td>OK</td><td>Nothing.</td></tr>
+  <tr><td><code>1</code></td><td>A finding or vulnerability is at or above <code>--fail-on</code> / <code>output.fail_on</code></td><td>Intended when you gate merges.</td></tr>
+  <tr><td><code>2</code></td><td>The MR head moved during the run</td><td>Re-run on the new head. The next pipeline does this automatically.</td></tr>
+  <tr><td><code>3</code></td><td>Git or GitLab error</td><td>Check reachability, the project path and the clone logs.</td></tr>
+  <tr><td><code>4</code></td><td>Configuration error</td><td><code>mrsentry config validate</code>.</td></tr>
+  <tr><td><code>5</code></td><td>Authentication or permission error</td><td>Check token scopes and role. See below.</td></tr>
+  <tr><td><code>6</code></td><td>LLM error: every profile and fallback failed</td><td>Check keys, model name and quota. <code>mrsentry doctor</code>.</td></tr>
+  <tr><td><code>7</code></td><td>ECR findings stale and <code>ecr.on_stale=fail</code></td><td>Rescan, or switch to <code>local</code>.</td></tr>
+  <tr><td><code>8</code></td><td>The fix couldn't be applied</td><td>See <code>mrsentry-report.json</code> → <code>fix</code>.</td></tr>
+</table></div>
+
+<h2 id="outputs">Outputs</h2>
+<p>Everything goes to <code>mrsentry-out/</code> (<code>output.dir</code>). Choose formats with <code>output.formats</code>.</p>
+<div class="table-wrap"><table>
+  <tr><th>File</th><th>Contents</th></tr>
+  <tr><td><code>mrsentry-report.json</code></td><td>Findings, dropped candidates with reasons, scan, dependency mapping, fix result, LLM usage.</td></tr>
+  <tr><td><code>mrsentry-overview.md</code></td><td>The overview note as Markdown.</td></tr>
+  <tr><td><code>gl-code-quality-report.json</code></td><td>GitLab Code Quality report, shown in the MR widget.</td></tr>
+  <tr><td><code>mrsentry.sarif</code></td><td>SARIF 2.1.0 (add <code>sarif</code> to <code>output.formats</code>).</td></tr>
+  <tr><td><code>mrsentry.env</code></td><td>dotenv: <code>MRSENTRY_REVIEW_FINDINGS</code>, <code>MRSENTRY_REVIEW_MAX_SEVERITY</code>, <code>MRSENTRY_HEAD_IS_BOT_FIX</code>, <code>MRSENTRY_FIXABLE</code>, <code>MRSENTRY_FIXABLE_COUNT</code>, <code>MRSENTRY_SCAN_STALE</code>, <code>MRSENTRY_SCAN_TYPE</code>, <code>MRSENTRY_SCAN_FREQUENCY</code>, <code>MRSENTRY_IMAGE_DIGEST</code>, <code>MRSENTRY_FIX_DELIVERED</code> and more.</td></tr>
+  <tr><td><code>fix-pipeline.yml</code></td><td>The generated child pipeline (<code>run mr</code>).</td></tr>
+  <tr><td><code>llm-transcripts/</code></td><td>Every prompt and response, when <code>output.save_llm_transcripts</code> is on.</td></tr>
+</table></div>
+
+<h2 id="common">Common problems</h2>
+<h3 id="e401">401 / 403 from GitLab</h3>
+<p>The token is missing the <code>api</code> scope, has a role below Developer, or is <code>CI_JOB_TOKEN</code>, which can't post notes. <code>mrsentry doctor</code> prints the token's identity, scopes and access level for the project.</p>
+<h3 id="no-token">"GitLab token is not configured"</h3>
+<p>Set <code>GITLAB_TOKEN</code> or <code>MRSENTRY_GITLAB_TOKEN</code>. If your CI uses its own variable name, set <code>MRSENTRY_GITLAB__TOKEN_ENV</code> to that name.</p>
+<h3 id="inline">Comments land in the overview instead of inline</h3>
+<p>GitLab rejected the line position, for example because the line is outside the diff. mrsentry falls back to a file-level comment, then to the overview. The reason is in <code>mrsentry-report.json</code>.</p>
+<h3 id="drafts">"draft notes unavailable"</h3>
+<p>Older GitLab versions don't support draft notes. mrsentry posts the discussions directly instead, with no action needed.</p>
+<h3 id="head">Exit code 2 right after a push</h3>
+<p>Someone pushed while the review ran. mrsentry never posts on stale lines. The pipeline for the new commit reviews it.</p>
+<h3 id="mvn">"maven dependency tree unavailable"</h3>
+<p>Maven or Gradle isn't installed in the job image. Use the <code>full</code> image. For private repositories, provide <code>settings.xml</code> / <code>init.gradle</code> and list the credential variables in <code>fix.build_env_passthrough</code>.</p>
+<h3 id="npm401">npm E401 while regenerating lockfiles</h3>
+<p>The runner's <code>.npmrc</code> refers to a token that isn't available. Pass <code>NPM_TOKEN</code> through <code>fix.build_env_passthrough</code>, or point <code>npm_config_registry</code> at your mirror.</p>
+<h3 id="stale">Stale ECR data on scan-on-push repositories</h3>
+<p>This is expected: on-push scans are only as fresh as the last push. Use <code>ecr.on_stale: local</code> with the <code>full</code> image (Trivy included), or ask the registry owner to enable enhanced continuous scanning.</p>
+<h3 id="mcp">"No module named 'mcp'"</h3>
+<p>Some LiteLLM releases import an optional package for every call that uses tools. mrsentry detects this and retries without that code path, so upgrade mrsentry if you see it.</p>
+<h3 id="al2">Install fails building tiktoken or hf-xet on Amazon Linux 2</h3>
+<p>Upgrade to the current installer. It detects glibc older than 2.28 and installs only prebuilt binaries.</p>
+{% endblock %}

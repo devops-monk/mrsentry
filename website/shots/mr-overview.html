@@ -1,0 +1,41 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="shots.css"></head>
+<body>
+<div class="chrome"><i></i><i></i><i></i><span class="url">gitlab.example.com/payments/orders-service/-/merge_requests/42</span></div>
+<div class="topbar"><span class="logo"></span><span class="crumb">payments / orders-service / Merge requests / <b>!42</b></span></div>
+<div class="page">
+  <div class="tabs"><span class="on">Overview <em>3</em></span><span>Commits <em>4</em></span><span>Pipelines <em>1</em></span><span>Changes <em>3</em></span></div>
+  <div class="thread" style="margin:0">
+    <div class="note">
+      <div class="avatar av-bot">M</div>
+      <div class="note-body md">
+        <div class="note-head"><b>mrsentry-bot</b> <span class="bot">Bot</span> · 2 minutes ago · <i>edited</i></div>
+        <h2>🛡️ mrsentry review</h2>
+        <p><b>Verdict:</b> 🔴 Changes requested · reviewed <code>9f3c1a07be</code> · 3 file(s)</p>
+        <p>Adds customer-scoped order lookup and a configurable look-back window. The new repository method builds SQL by string concatenation (injectable from the public endpoint), and the cache key ignores the new <code>days</code> argument, so different windows return the same cached result.</p>
+        <table>
+          <tr><th>🔴 Critical</th><th>🟠 High</th><th>🟡 Medium</th><th>🔵 Low</th><th>⚪ Info</th></tr>
+          <tr><td>0</td><td>1</td><td>1</td><td>0</td><td>0</td></tr>
+        </table>
+        <h3>Findings</h3>
+        <table>
+          <tr><th>Severity</th><th>Location</th><th>Issue</th></tr>
+          <tr><td>🟠 high</td><td><code>src/orders/repository.py:43</code></td><td><a href="#">SQL injection via string concatenation</a></td></tr>
+          <tr><td>🟡 medium</td><td><code>src/orders/cache.py:19</code></td><td><a href="#">Cache key ignores the new <code>days</code> argument</a></td></tr>
+        </table>
+        <h3>🔐 Container image vulnerabilities</h3>
+        <p>Image <code>orders-service:1.14.2</code> (<code>sha256:4be1c09d2e</code>) · ECR scanning: <b>enhanced (Amazon Inspector), continuous</b> · findings source: <code>ecr-enhanced</code> · last scan: 2026-10-27 06:12 UTC · ✅ fresh</p>
+        <p>🔴 Critical: <b>1</b> · 🟠 High: <b>2</b> (threshold: high+)</p>
+        <table>
+          <tr><th>Severity</th><th>CVE(s)</th><th>Package</th><th>Installed → Fix</th><th>Introduced via</th></tr>
+          <tr><td>🔴 critical</td><td>CVE-2021-44906</td><td><code>minimist</code><br><sub>package-lock.json</sub></td><td>0.0.8 → <b>0.2.4</b></td><td>orders-service → mkdirp@0.5.1 → minimist@0.0.8</td></tr>
+          <tr><td>🟠 high</td><td>CVE-2023-0286</td><td><code>cryptography</code><br><sub>requirements.txt</sub></td><td>38.0.4 → <b>39.0.1</b></td><td>direct dependency</td></tr>
+          <tr><td>🟠 high</td><td>CVE-2022-42003</td><td><code>jackson-databind</code><br><sub>pom.xml</sub></td><td>2.13.3 → <b>2.13.4.2</b></td><td>orders-api → spring-boot-starter-json:2.7.2 → jackson-databind:2.13.3</td></tr>
+        </table>
+        <p>🛠️ <b>3</b> dependency upgrade(s) can be applied automatically by the mrsentry fix job.</p>
+        <details><summary>Run details</summary></details>
+      </div>
+    </div>
+  </div>
+</div>
+</body></html>

@@ -1,0 +1,83 @@
+{% extends "doc.html" %}
+{% block title %}Vulnerability fixing · mrsentry{% endblock %}
+{% block description %}How mrsentry maps container CVEs to direct and transitive dependencies and fixes them in Maven, Gradle, npm, pnpm, yarn, Poetry, uv and pip.{% endblock %}
+{% block content %}
+<h1>Vulnerability fixing</h1>
+<p class="lead">mrsentry traces every High/Critical CVE in your image back to the manifest you own. It applies the smallest change that fixes it and proves the fix worked before delivering it.</p>
+
+<figure class="diagram">{% include "diagrams/dep-path.svg" %}</figure>
+
+<h2 id="mapping">From CVE to dependency path</h2>
+<p>mrsentry builds a dependency graph for every project in the repository and finds every path from your project to the vulnerable package:</p>
+<div class="table-wrap"><table>
+  <tr><th>Ecosystem</th><th>Graph comes from</th></tr>
+  <tr><td>Maven</td><td><code>mvn dependency:tree</code> (multi-module aware)</td></tr>
+  <tr><td>Gradle</td><td><code>gradle dependencies --configuration runtimeClasspath</code></td></tr>
+  <tr><td>npm</td><td><code>package-lock.json</code> v1–v3</td></tr>
+  <tr><td>pnpm</td><td><code>pnpm-lock.yaml</code> v5–v9</td></tr>
+  <tr><td>yarn</td><td><code>yarn.lock</code>, classic and Berry</td></tr>
+  <tr><td>Poetry</td><td><code>poetry.lock</code></td></tr>
+  <tr><td>uv</td><td><code>uv.lock</code></td></tr>
+  <tr><td>pip</td><td><code>requirements*.txt</code>, including pip-compile <code># via</code> comments</td></tr>
+</table></div>
+<p>The overview shows each path, for example <code>orders-api → spring-boot-starter-json:2.7.2 → jackson-databind:2.13.3</code>, and the manifest it belongs to.</p>
+
+<h2 id="strategy">Choosing the fix</h2>
+<ol>
+  <li><b>Target version.</b> The smallest version listed as fixed that stays on the installed major line. Major upgrades happen only with <code>fix.allow_major_upgrades: true</code> or <code>--allow-major</code>.</li>
+  <li><b>Direct dependency:</b> bump it in the manifest, keeping your range operator (<code>^</code>, <code>~</code>, <code>&gt;=</code>).</li>
+  <li><b>Transitive dependency</b> with <code>fix.strategy: prefer-direct-upgrade</code> (the default): mrsentry checks registry metadata from Maven Central, npm and PyPI (or <code>fix.registry_mirrors</code>) for the smallest newer version of the <i>direct parent</i> that brings in a fixed version. If one exists, it bumps the parent.</li>
+  <li><b>Otherwise, pin</b> the transitive version with the ecosystem's own override mechanism. Verification also falls back to a pin when a parent bump turns out not to fix it.</li>
+</ol>
+
+<h2 id="ecosystems">What changes in each ecosystem</h2>
+<div class="table-wrap"><table>
+  <tr><th>Ecosystem</th><th>Direct dependency</th><th>Transitive pin</th><th>Lockfile regenerated with</th></tr>
+  <tr><td>Maven</td><td>literal <code>&lt;version&gt;</code> or the <code>${property}</code> it uses</td><td><code>&lt;dependencyManagement&gt;</code> entry, which overrides parents and BOMs</td><td>none (re-resolved with <code>dependency:tree</code>)</td></tr>
+  <tr><td>Gradle</td><td>coordinates in the build file or <code>libs.versions.toml</code></td><td><code>dependencies { constraints { … because("CVE…") } }</code></td><td>none</td></tr>
+  <tr><td>npm</td><td><code>package.json</code> range</td><td><code>overrides</code></td><td><code>npm install --package-lock-only</code></td></tr>
+  <tr><td>yarn</td><td><code>package.json</code> range</td><td><code>resolutions</code></td><td><code>yarn install</code> (classic) or <code>--mode update-lockfile</code> (Berry)</td></tr>
+  <tr><td>pnpm</td><td><code>package.json</code> range</td><td><code>pnpm.overrides</code></td><td><code>pnpm install --lockfile-only</code></td></tr>
+  <tr><td>Poetry</td><td>constraint in <code>pyproject.toml</code></td><td>explicit lower-bound dependency</td><td><code>poetry lock</code></td></tr>
+  <tr><td>uv</td><td><code>project.dependencies</code></td><td><code>tool.uv.constraint-dependencies</code></td><td><code>uv lock --upgrade-package</code></td></tr>
+  <tr><td>pip</td><td><code>==</code> pin in requirements</td><td>added pin</td><td>none</td></tr>
+</table></div>
+<p>Edits preserve formatting: comments and key order in TOML/JSON, and indentation in <code>pom.xml</code>. The fix diff touches only the lines it needs to.</p>
+
+<h2 id="verify">Verify, then repair</h2>
+<ol class="steps">
+  <li><b>Re-resolve</b><p>The dependency graphs are rebuilt from the regenerated lockfiles and trees. Every target must now be at a fixed version, or the fix doesn't count.</p></li>
+  <li><b>Build and test</b><p>The commands in <code>fix.verify</code> run per ecosystem, with secrets scrubbed from the environment and a timeout of <code>fix.verify_timeout_s</code>. For example:</p>
+<pre><code>fix:
+  verify:
+    maven: mvn -B -q -DskipITs verify
+    gradle: ./gradlew build -x integrationTest
+    npm: npm ci
+    poetry: poetry install --no-root
+  build_env_passthrough: [NEXUS_USER, NEXUS_PASSWORD, NPM_TOKEN]   <span class="c"># for settings.xml / .npmrc</span></code></pre></li>
+  <li><b>AI repair</b><p>If a verify command fails and <code>fix.allow_llm_repair</code> is on, the <code>fix_repair</code> model gets the failure output and sandboxed tools: read and search, plus <code>edit_file</code>, <code>write_file</code> and <code>run_shell</code> limited to <code>fix.shell_allowlist</code>. It fixes compile or test breakage caused by the upgrade, but isn't allowed to revert the upgrade. It loops up to <code>fix.max_repair_iterations</code> times, re-verifying after each attempt.</p></li>
+  <li><b>Escalate</b><p>If verification still fails, a new MR opens as <b>Draft</b> with the <code>mrsentry::needs-human</code> label and the failure log attached.</p></li>
+</ol>
+
+<h2 id="delivery">Delivery modes</h2>
+<figure>
+  <div class="window"><img src="../static/img/fix-mr.png" width="1280" height="880" alt="A fix MR opened by mrsentry with a table of upgraded packages, how each was fixed, and verification status" loading="lazy"></div>
+  <figcaption>A <code>new-mr</code> delivery: package table, how each was fixed, verification status and scan profile.</figcaption>
+</figure>
+<div class="table-wrap"><table>
+  <tr><th>Mode</th><th>Behaviour</th></tr>
+  <tr><td><code>new-mr</code></td><td>Branch <code>&lt;fix.branch_prefix&gt;/&lt;image&gt;-&lt;fingerprint&gt;</code>, one MR per CVE set, targeting <code>fix.target_branch</code> (default: the project's default branch). Re-runs update the same MR, and a different CVE set supersedes and closes older bot MRs. Labels come from <code>fix.labels</code>. <code>fix.draft_mr</code> forces Draft.</td></tr>
+  <tr><td><code>existing-mr</code></td><td>A fast-forward commit on the MR's source branch, never a force push. The head commit is checked first. Fork MRs get the patch posted as a comment. If the source branch is protected, a fix MR targeting it is opened instead.</td></tr>
+</table></div>
+<p>Commits are authored as <code>fix.commit_author_name</code> &lt;<code>fix.commit_author_email</code>&gt; and carry the <code>Mrsentry-Fix: &lt;fingerprint&gt;</code> trailer that acts as the loop guard.</p>
+
+<h2 id="cli">Running it by hand</h2>
+<pre><code><span class="c"># new MR from the latest image scan</span>
+mrsentry fix --image orders-service --mode new-mr --project payments/orders-service
+
+<span class="c"># push into MR !42, using a scan report from an earlier job</span>
+mrsentry fix --mode existing-mr --mr 42 --scan-report mrsentry-out/mrsentry-report.json
+
+<span class="c"># see what would change without pushing</span>
+mrsentry fix --image orders-service:1.14.2 --mode new-mr --dry-run</code></pre>
+{% endblock %}

@@ -1,0 +1,57 @@
+{% extends "doc.html" %}
+{% block title %}ECR scanning · mrsentry{% endblock %}
+{% block description %}How mrsentry detects ECR basic/enhanced and on-push/continuous scanning, judges freshness, re-scans, and falls back to Trivy or Grype.{% endblock %}
+{% block content %}
+<h1>ECR scanning</h1>
+<p class="lead">Teams configure Amazon ECR differently: basic or enhanced scanning, on push or continuous. mrsentry reads the <b>effective</b> configuration for each repository and decides how far to trust the findings.</p>
+
+<figure class="diagram">{% include "diagrams/ecr.svg" %}</figure>
+
+<h2 id="detection">How the scan profile is detected</h2>
+<ol>
+  <li><code>ecr:GetRegistryScanningConfiguration</code> gives the registry scan type (<code>BASIC</code> or <code>ENHANCED</code>) and its rules.</li>
+  <li><code>ecr:BatchGetRepositoryScanningConfiguration</code> gives the frequency that actually applies to this repository (<code>SCAN_ON_PUSH</code>, <code>CONTINUOUS_SCAN</code> or <code>MANUAL</code>) and the filter that matched.</li>
+  <li>The legacy repository setting <code>imageScanningConfiguration.scanOnPush</code> from <code>DescribeRepositories</code> is used when nothing else is configured.</li>
+</ol>
+<p>Run <code>mrsentry ecr status --image &lt;repo&gt;</code> to see the result:</p>
+<figure>
+  <div class="window"><img src="../static/img/terminal.png" width="1100" height="700" alt="mrsentry doctor and ecr status output in a terminal" loading="lazy"></div>
+</figure>
+
+<h2 id="freshness">Freshness rules</h2>
+<div class="table-wrap"><table>
+  <tr><th>Scan type</th><th>Frequency</th><th>Fresh when</th><th>If stale</th></tr>
+  <tr><td>Enhanced (Inspector)</td><td>Continuous</td><td>Always. Inspector re-evaluates images when new CVEs are published, unless the status is <code>SCAN_ELIGIBILITY_EXPIRED</code>.</td><td><code>local</code> scan</td></tr>
+  <tr><td>Enhanced (Inspector)</td><td>On push</td><td>Last scan is younger than <code>ecr.freshness_max_age</code></td><td>ECR can't re-trigger it, so <code>local</code> (Trivy/Grype), <code>warn</code> or <code>fail</code></td></tr>
+  <tr><td>Basic</td><td>On push / manual</td><td>Last scan is younger than <code>ecr.freshness_max_age</code></td><td><code>StartImageScan</code> (ECR allows one per image every 24h), then <code>local</code> if that isn't possible</td></tr>
+</table></div>
+<p>A missing scan, or a status of <code>FAILED</code> or <code>UNSUPPORTED_IMAGE</code>, is handled the same way as stale data. Choose the behaviour with <code>ecr.on_stale</code>:</p>
+<div class="table-wrap"><table>
+  <tr><th>Value</th><th>Behaviour</th></tr>
+  <tr><td><code>rescan</code> (default)</td><td>Basic: trigger <code>StartImageScan</code> and wait up to <code>ecr.rescan_wait_s</code>. If that's not possible, or the repository uses enhanced scanning, run the local scanner.</td></tr>
+  <tr><td><code>local</code></td><td>Pull the image with ECR credentials and scan it with <code>ecr.local_scanner</code> (<code>trivy</code> or <code>grype</code>).</td></tr>
+  <tr><td><code>warn</code></td><td>Use the stale findings and say so prominently in the report.</td></tr>
+  <tr><td><code>fail</code></td><td>Exit with code 7.</td></tr>
+</table></div>
+<div class="callout warn"><p><b>Basic scanning mostly covers OS packages.</b> To find application dependencies (jars, <code>node_modules</code>, Python site-packages), use enhanced scanning or the local Trivy fallback, which the <code>full</code> Docker image includes.</p></div>
+
+<h2 id="image">Choosing the image</h2>
+<ul>
+  <li><code>orders-service:1.14.2</code>, <code>orders-service@sha256:…</code> or the full URI <code>123456789012.dkr.ecr.eu-west-1.amazonaws.com/orders-service:1.14.2</code>.</li>
+  <li>Without a tag, <code>ecr.tag_strategy</code> decides: <code>latest-pushed</code> (default) or <code>semver</code>, with <code>ecr.tag_filter</code> (a regex) to limit candidates, e.g. <code>^v?\d+\.\d+\.\d+$</code>.</li>
+  <li>Cross-account registries: set <code>ecr.registry_id</code>. Region comes from the URI, <code>ecr.region</code>, or the AWS default chain.</li>
+</ul>
+
+<h2 id="findings">What is collected</h2>
+<p>From enhanced findings mrsentry collects the package name, version, package manager, <b>file path inside the image</b> (for example <code>/app/lib/jackson-databind-2.13.3.jar</code>), fixed version, CVSS and whether an exploit is available. The file path tells your application's dependencies apart from base-image packages. Only findings at or above <code>ecr.min_severity</code> (default <code>high</code>) are acted on.</p>
+<p>OS and base-image packages are listed in the report with a hint to rebuild on a patched base image (<code>ecr.include_os_packages: report</code>), or left out (<code>ignore</code>).</p>
+
+<h2 id="ignore">Accepted risks</h2>
+<pre><code>ecr:
+  ignore:
+    - id: CVE-2023-0286
+      reason: "Not reachable: we never load X.400 certificates (SEC-1182)"
+      expires: 2027-03-31
+      package: cryptography       <span class="c"># optional: only for this package</span></code></pre>
+<p>An entry stops applying after <code>expires</code>, and every report lists what was ignored. Repositories can add their own entries in <code>.mrsentry.yml</code>.</p>
+{% endblock %}

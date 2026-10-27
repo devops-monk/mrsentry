@@ -1,0 +1,41 @@
+{% extends "doc.html" %}
+{% block title %}How it works · mrsentry{% endblock %}
+{% block description %}The mrsentry review pipeline and vulnerability fix pipeline, step by step.{% endblock %}
+{% block content %}
+<h1>How it works</h1>
+<p class="lead">mrsentry runs as a CI job. In an MR pipeline it reviews the change and scans the image, then hands any fix to a child pipeline. In a scheduled pipeline it skips the review and opens a fix MR.</p>
+
+<figure class="diagram">{% include "diagrams/pipelines.svg" %}</figure>
+
+<h2 id="mr">Merge request pipeline: <code>mrsentry run mr</code></h2>
+<ol class="steps">
+  <li><b>Load the MR</b>
+    <p>It reads the MR metadata and the latest <b>diff version</b>, which gives the base, start and head commits that GitLab uses to position comments. It reads every page of diffs. Files GitLab marks as too large are diffed locally, so nothing is silently skipped. If a push has just landed, it waits for GitLab to compute the matching diff version.</p></li>
+  <li><b>Check out the exact head</b>
+    <p>In CI it reuses <code>$CI_PROJECT_DIR</code>. Otherwise it clones the repository. The token goes in an HTTP header through git's environment, never in the URL. It fetches <code>refs/merge-requests/&lt;iid&gt;/head</code> and confirms <code>HEAD</code> is the reviewed commit.</p></li>
+  <li><b>Scan the image (optional)</b>
+    <p>With an ECR image configured, it reads the repository's effective scan profile, fetches High/Critical findings, checks how fresh they are, and maps each CVE to a dependency path. See <a href="ecr.html">ECR scanning</a>.</p></li>
+  <li><b>Review</b>
+    <p>Risky files go first: auth, crypto, SQL, payments, I/O. Work is split into units that fit the token budget, and each unit gets its context. The model reviews with read-only repository tools. Its findings are checked against the real code, and a critic pass removes noise. See <a href="review.html">AI code review</a>.</p></li>
+  <li><b>Publish</b>
+    <p>Findings are posted as draft notes and published in one batch, so watchers get a single notification. A comment whose line position is rejected falls back to a file-level comment, then to the overview. Threads whose issue is fixed are resolved. One overview note is created or updated in place. The head commit is checked again before posting, and if someone pushed meanwhile it exits with code 2 rather than commenting on stale lines.</p></li>
+  <li><b>Hand off the fix</b>
+    <p>It writes <code>mrsentry-out/fix-pipeline.yml</code>. If something is fixable, that file contains a <code>mrsentry:fix</code> job; otherwise it holds a no-op job. The template's trigger job starts it as a <b>child pipeline</b>.</p></li>
+</ol>
+
+<div class="callout"><p><b>Why a child pipeline?</b> GitLab evaluates <code>rules:</code> when the pipeline is created, so a later job can't be switched on by an earlier job's result. A dynamic child pipeline is the supported way to add the fix job only when it's needed. It reuses the parent's scan report through <code>--scan-report</code>, so the child job needs no AWS credentials.</p></div>
+
+<h2 id="scheduled">Scheduled pipeline: <code>mrsentry run scheduled</code></h2>
+<ol class="steps">
+  <li><b>Clone the default branch</b><p>Or the branch set in <code>fix.target_branch</code> / <code>--target-branch</code>.</p></li>
+  <li><b>Scan the latest image</b><p>With no tag given, <code>ecr.tag_strategy</code> picks one: the most recently pushed image (default) or the highest semver tag, optionally filtered by <code>ecr.tag_filter</code>.</p></li>
+  <li><b>Map, fix, verify</b><p>Same engine as the MR fix. See <a href="fixing.html">Vulnerability fixing</a>.</p></li>
+  <li><b>Open or refresh one MR</b><p>The branch is <code>mrsentry/vuln-fix/&lt;image&gt;-&lt;fingerprint of the CVE set&gt;</code>. If an open MR for the same set already exists, it's updated. Older bot MRs for the same image are closed as superseded.</p></li>
+</ol>
+
+<h2 id="loop">The loop guard</h2>
+<p>Every fix commit carries a <code>Mrsentry-Fix: &lt;fingerprint&gt;</code> trailer. When the MR pipeline runs again on the bot's own commit, mrsentry detects the trailer and generates a no-op child pipeline. The fix job never triggers itself.</p>
+
+<h2 id="artifacts">What each run leaves behind</h2>
+<p>Every command writes artifacts to <code>mrsentry-out/</code>: the JSON report, the overview Markdown, GitLab Code Quality JSON, optionally SARIF, and a dotenv file for later jobs. See <a href="troubleshooting.html#outputs">Outputs</a>.</p>
+{% endblock %}

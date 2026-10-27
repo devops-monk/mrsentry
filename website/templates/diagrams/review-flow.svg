@@ -1,0 +1,29 @@
+<svg viewBox="0 0 1100 300" role="img" aria-labelledby="rf-t" xmlns="http://www.w3.org/2000/svg" style="font-family:var(--font)">
+  <title id="rf-t">Review pipeline: load MR, clone repo, build context, agentic review with tools, verify evidence, critic pass, publish</title>
+  <defs>
+    <linearGradient id="rf-g" x1="0" x2="1"><stop offset="0" stop-color="#5e5ce6"/><stop offset=".5" stop-color="#0a84ff"/><stop offset="1" stop-color="#30b0c7"/></linearGradient>
+    <marker id="rf-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0l10 5-10 5z" fill="var(--text-3)"/></marker>
+  </defs>
+  <rect x="20" y="138" width="1060" height="4" rx="2" fill="url(#rf-g)" opacity=".35"/>
+  {% set steps = [
+    ("1", "Load MR", "diff versions,", "paginated diffs"),
+    ("2", "Clone", "exact MR head,", "token in header"),
+    ("3", "Context", "enclosing code,", "imports, rules"),
+    ("4", "Agent review", "read_file · grep", "find_symbol · git"),
+    ("5", "Verify", "evidence must", "match the line"),
+    ("6", "Critic", "dedupe, drop", "noise, re-rank"),
+    ("7", "Publish", "inline threads +", "one overview") ] %}
+  {% for n, title, l1, l2 in steps %}
+  {% set x = 20 + loop.index0 * 153 %}
+  <g transform="translate({{ x }} 60)">
+    <rect width="134" height="160" rx="20" fill="var(--bg-elev)" stroke="var(--line-soft)"/>
+    <circle cx="67" cy="40" r="20" fill="url(#rf-g)"/>
+    <text x="67" y="46" text-anchor="middle" font-size="17" font-weight="700" fill="#fff">{{ n }}</text>
+    <text x="67" y="93" text-anchor="middle" font-size="16" font-weight="700" fill="var(--text)">{{ title }}</text>
+    <text x="67" y="118" text-anchor="middle" font-size="12.5" fill="var(--text-2)">{{ l1 }}</text>
+    <text x="67" y="136" text-anchor="middle" font-size="12.5" fill="var(--text-2)">{{ l2 }}</text>
+  </g>
+  {% if not loop.last %}<path d="M{{ x + 136 }} 140h13" stroke="var(--text-3)" stroke-width="1.6" marker-end="url(#rf-a)"/>{% endif %}
+  {% endfor %}
+  <text x="550" y="262" text-anchor="middle" font-size="13" fill="var(--text-3)">Risky files first (auth, crypto, SQL, I/O) · chunked to the token budget · unchanged files skipped on re-runs</text>
+</svg>

@@ -1,0 +1,54 @@
+{% extends "doc.html" %}
+{% block title %}Getting started · mrsentry{% endblock %}
+{% block description %}Install mrsentry, run your first AI merge request review, and add it to GitLab CI.{% endblock %}
+{% block content %}
+<h1>Getting started</h1>
+<p class="lead">You can go from nothing to a reviewed merge request in about five minutes. You need a GitLab token, credentials for one LLM, and a Linux or macOS machine.</p>
+
+<h2 id="what">What mrsentry does</h2>
+<p>mrsentry is a command-line tool that you usually run in GitLab CI. It does two jobs:</p>
+<ul>
+  <li><b>AI merge request review.</b> It clones the repository at the MR head, reviews the change with full-repository context, and posts inline comments on the exact lines, plus one overview note.</li>
+  <li><b>Container vulnerability fixing.</b> It reads High/Critical findings for your image from Amazon ECR and maps each one to the dependency that brings it in, direct or transitive, across Java, Python and Node.js/TypeScript. Then it fixes it, either in a new MR or inside the MR being reviewed.</li>
+</ul>
+
+<h2 id="steps">Five-minute setup</h2>
+<ol class="steps">
+  <li><b>Install</b>
+    <p>On Debian, Ubuntu, Amazon Linux, RHEL or macOS:</p>
+    <pre><code>curl -fsSL https://raw.githubusercontent.com/devops-monk/mrsentry/main/install.sh | sh</code></pre>
+    <p>The installer brings its own Python 3.12, so the system Python doesn't matter. Other options, including Docker images, are in <a href="installation.html">Installation</a>.</p>
+  </li>
+  <li><b>Create a GitLab token</b>
+    <p>Use a <b>project or group access token</b>, or a bot user's personal access token, with scopes <code>api</code> and <code>write_repository</code> and the <b>Developer</b> role or higher. The built-in <code>CI_JOB_TOKEN</code> can't post comments or push, so it won't work.</p>
+    <pre><code>export GITLAB_TOKEN=glpat-xxxxxxxxxxxxxxxxxxxx</code></pre>
+    <p>If your company already keeps the token under a different variable name, point mrsentry at it with <code>gitlab.token_env</code>. See <a href="gitlab-ci.html#token">GitLab token</a>.</p>
+  </li>
+  <li><b>Give it an LLM</b>
+    <p>The default profile is Anthropic's Claude. Any LiteLLM model string works:</p>
+    <pre><code>export ANTHROPIC_API_KEY=sk-ant-xxxx
+# or: --model azure/my-deployment, bedrock/…, openai/gpt-4.1, litellm_proxy/…</code></pre>
+    <p>Recipes for every provider are in <a href="llm.html">LLM providers</a>.</p>
+  </li>
+  <li><b>Check everything</b>
+    <pre><code>mrsentry doctor</code></pre>
+    <p>This checks tools, GitLab reachability, token identity, scopes and project access, sends a one-word prompt to your LLM, and, if AWS credentials are present, checks your AWS identity and ECR scanning configuration.</p>
+  </li>
+  <li><b>Review a merge request</b>
+    <pre><code>mrsentry review --mr-url https://gitlab.example.com/group/app/-/merge_requests/42 --dry-run</code></pre>
+    <p><code>--dry-run</code> writes the overview to <code>mrsentry-out/</code> without touching GitLab. Remove it to post the comments.</p>
+  </li>
+</ol>
+
+<div class="callout ok"><p><b>Then automate it.</b> Add one <code>include:</code> to your <code>.gitlab-ci.yml</code> and every merge request gets reviewed. Fixes and scheduled fix MRs are optional. See <a href="gitlab-ci.html">GitLab pipelines</a>.</p></div>
+
+<h2 id="next">Where to go next</h2>
+<div class="cards">
+  <a class="card" href="how-it-works.html"><b>How it works</b><span>Both pipelines, step by step.</span></a>
+  <a class="card" href="review.html"><b>AI code review</b><span>Context, tools, verification, guidelines.</span></a>
+  <a class="card" href="ecr.html"><b>ECR scanning</b><span>Scan modes and stale results.</span></a>
+  <a class="card" href="fixing.html"><b>Vulnerability fixing</b><span>What changes in each ecosystem.</span></a>
+  <a class="card" href="configuration.html"><b>Configuration reference</b><span>Every parameter, generated from the code.</span></a>
+  <a class="card" href="cli.html"><b>CLI reference</b><span>Every command and flag.</span></a>
+</div>
+{% endblock %}

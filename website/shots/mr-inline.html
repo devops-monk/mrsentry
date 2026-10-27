@@ -1,0 +1,47 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="shots.css"></head>
+<body>
+<div class="chrome"><i></i><i></i><i></i><span class="url">gitlab.example.com/payments/orders-service/-/merge_requests/42/diffs</span></div>
+<div class="topbar"><span class="logo"></span><span class="crumb">payments / orders-service / Merge requests / <b>!42</b></span></div>
+<div class="page">
+  <h1 class="mr-title">Add customer lookup to order history endpoint</h1>
+  <div class="mr-meta"><span class="pill open">Open</span> <span>Priya Natarajan requested to merge <code>feature/customer-lookup</code> into <code>main</code></span></div>
+  <div class="tabs"><span>Overview <em>3</em></span><span>Commits <em>4</em></span><span>Pipelines <em>1</em></span><span class="on">Changes <em>3</em></span></div>
+  <div class="file">
+    <div class="file-head">src/orders/repository.py <span class="stat"><b>+14</b> <s>−2</s></span></div>
+    <table class="diff">
+      <tr class="hunk"><td class="n"></td><td class="n"></td><td>@@ -38,9 +38,21 @@ class OrderRepository:</td></tr>
+      <tr><td class="n">38</td><td class="n">38</td><td>    <span class="kw">def</span> <span class="fn">__init__</span>(self, conn):</td></tr>
+      <tr><td class="n">39</td><td class="n">39</td><td>        self.conn = conn</td></tr>
+      <tr><td class="n">40</td><td class="n">40</td><td></td></tr>
+      <tr class="add"><td class="n"></td><td class="n">41</td><td>    <span class="kw">def</span> <span class="fn">find_by_customer</span>(self, customer_name, limit=50):</td></tr>
+      <tr class="add"><td class="n"></td><td class="n">42</td><td>        cur = self.conn.cursor()</td></tr>
+      <tr class="add"><td class="n"></td><td class="n">43</td><td>        cur.execute(<span class="str">"SELECT * FROM orders WHERE customer = '"</span> + customer_name + <span class="str">"'"</span>)</td></tr>
+      <tr><td colspan="3" style="padding:0;white-space:normal">
+        <div class="thread">
+          <div class="note">
+            <div class="avatar av-bot">M</div>
+            <div class="note-body">
+              <div class="note-head"><b>mrsentry-bot</b> <span class="bot">Bot</span> · just now</div>
+              <p>🟠 <b>HIGH</b> · security · <code>py-sql-parameterize</code> · CWE-89</p>
+              <p><b>SQL injection via string concatenation</b></p>
+              <p><code>customer_name</code> comes straight from the <code>?customer=</code> query parameter (see <code>api/orders.py:77</code>) and is concatenated into the SQL text. A value like <code>' OR '1'='1</code> returns every customer's orders. Use a parameterized query.</p>
+              <div class="suggestion">
+                <div class="sh"><span>Suggested change</span><button>Apply suggestion</button></div>
+                <pre><div class="d">-        cur.execute("SELECT * FROM orders WHERE customer = '" + customer_name + "'")</div><div class="a">+        cur.execute("SELECT * FROM orders WHERE customer = %s LIMIT %s", (customer_name, limit))</div></pre>
+              </div>
+              <sub>mrsentry · confidence 96% · verified with repo tools</sub>
+            </div>
+          </div>
+          <div class="reply"><span>Reply…</span><span class="resolve">Resolve thread</span></div>
+        </div>
+      </td></tr>
+      <tr class="add"><td class="n"></td><td class="n">44</td><td>        rows = cur.fetchall()</td></tr>
+      <tr class="add"><td class="n"></td><td class="n">45</td><td>        <span class="kw">return</span> [Order.from_row(r) <span class="kw">for</span> r <span class="kw">in</span> rows]</td></tr>
+      <tr><td class="n">41</td><td class="n">46</td><td></td></tr>
+      <tr class="del"><td class="n">42</td><td class="n"></td><td>    <span class="kw">def</span> <span class="fn">recent</span>(self):</td></tr>
+      <tr class="add"><td class="n"></td><td class="n">47</td><td>    <span class="kw">def</span> <span class="fn">recent</span>(self, days=30):</td></tr>
+    </table>
+  </div>
+</div>
+</body></html>

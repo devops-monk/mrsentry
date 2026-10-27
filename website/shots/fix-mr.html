@@ -1,0 +1,34 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="shots.css"></head>
+<body>
+<div class="chrome"><i></i><i></i><i></i><span class="url">gitlab.example.com/payments/orders-service/-/merge_requests/57</span></div>
+<div class="topbar"><span class="logo"></span><span class="crumb">payments / orders-service / Merge requests / <b>!57</b></span></div>
+<div class="page">
+  <h1 class="mr-title">Security: upgrade 3 dependencies (CVE-2021-44906, CVE-2022-42003, CVE-2023-0286)</h1>
+  <div class="mr-meta"><span class="pill open">Open</span> <span><b>mrsentry-bot</b> requested to merge <code>mrsentry/vuln-fix/orders-service-7c1e94b02a3d</code> into <code>main</code></span>
+    <span class="label" style="background:#dd2b0e">security</span><span class="label" style="background:#1f75cb">mrsentry</span></div>
+  <div class="tabs"><span class="on">Overview</span><span>Commits <em>1</em></span><span>Pipelines <em>1</em></span><span>Changes <em>4</em></span></div>
+  <div class="md" style="max-width:1000px">
+    <h2>🛡️ mrsentry: container vulnerability fix</h2>
+    <p>Remediates <b>High/Critical</b> findings for image <code>orders-service:1.14.2</code> (ECR scanning: enhanced (Amazon Inspector), continuous, source <code>ecr-enhanced</code>).</p>
+    <table>
+      <tr><th>Package</th><th>From → To</th><th>How</th><th>Fixes</th></tr>
+      <tr><td><code>minimist</code></td><td>0.0.8 → <b>0.2.4</b></td><td>pinned transitive</td><td>CVE-2021-44906 (critical)</td></tr>
+      <tr><td><code>spring-boot-starter-json</code></td><td>2.7.2 → <b>2.7.5</b></td><td>upgraded parent (brings <code>jackson-databind</code> to a fixed version)</td><td>CVE-2022-42003 (high)</td></tr>
+      <tr><td><code>cryptography</code></td><td>38.0.4 → <b>39.0.1</b></td><td>direct upgrade</td><td>CVE-2023-0286 (high)</td></tr>
+    </table>
+    <p>✅ <b>Verified</b>: dependency graph re-resolved, target versions confirmed, build/tests passed.</p>
+    <h3>🔐 Container image vulnerabilities</h3>
+    <p>Image <code>orders-service:1.14.2</code> (<code>sha256:4be1c09d2e</code>) · ECR scanning: <b>enhanced (Amazon Inspector), continuous</b> · findings source: <code>ecr-enhanced</code> · last scan: 2026-10-27 06:12 UTC · ✅ fresh</p>
+    <p>🔴 Critical: <b>1</b> · 🟠 High: <b>2</b> (threshold: high+)</p>
+    <details><summary>Commit</summary></details>
+    <pre style="background:#fbfafd;border:1px solid #dcdcde;border-radius:6px;padding:10px 14px;font-size:12.5px;margin-top:10px">fix(security): remediate 3 vulnerabilities in orders-service
+
+- minimist 0.0.8 -> 0.2.4 (pin; CVE-2021-44906)
+- spring-boot-starter-json 2.7.2 -> 2.7.5 (parent; CVE-2022-42003)
+- cryptography 38.0.4 -> 39.0.1 (direct; CVE-2023-0286)
+
+Mrsentry-Fix: 7c1e94b02a3d</pre>
+  </div>
+</div>
+</body></html>

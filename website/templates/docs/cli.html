@@ -1,0 +1,48 @@
+{% extends "doc.html" %}
+{% block title %}CLI reference · mrsentry{% endblock %}
+{% block description %}Every mrsentry command and flag: review, scan, fix, run mr, run scheduled, ecr status, doctor, clear, config.{% endblock %}
+{% block content %}
+<h1>CLI reference</h1>
+<p class="lead">Every command and option, generated from the CLI itself. Run <code>mrsentry &lt;command&gt; --help</code> for the same information in your terminal.</p>
+
+<h2 id="overview">Commands at a glance</h2>
+<div class="table-wrap"><table>
+  <tr><th>Command</th><th>What it does</th></tr>
+  {% for c in commands %}<tr><td><a href="#{{ c.id }}"><code>{{ c.name }}</code></a></td><td>{{ c.help }}</td></tr>{% endfor %}
+</table></div>
+<p>In GitLab CI, the project and MR are picked up from <code>CI_PROJECT_ID</code> and <code>CI_MERGE_REQUEST_IID</code>, so <code>--project</code> and <code>--mr</code> are only needed outside CI. <code>--mr-url</code> sets the GitLab URL, project and MR in one go.</p>
+
+{% for c in commands %}
+<div class="cmd">
+  <h3 id="{{ c.id }}">{{ c.name }}{% for a in c.args %} &lt;{{ a }}&gt;{% endfor %}</h3>
+  <p>{{ c.help }}</p>
+  {% if c.options %}
+  <div class="table-wrap"><table>
+    <tr><th>Option</th><th>Description</th></tr>
+    {% for o in c.options %}
+    <tr><td><code>{{ o.flags }}</code></td><td class="desc">{{ o.help }}{% if o.env %} <span class="badge org">env {{ o.env }}</span>{% endif %}{% if o.default %} <span class="badge org">default {{ o.default }}</span>{% endif %}</td></tr>
+    {% endfor %}
+  </table></div>
+  {% endif %}
+</div>
+{% endfor %}
+
+<h2 id="examples">Common recipes</h2>
+<pre><code><span class="c"># review locally without posting</span>
+mrsentry review --mr-url https://gitlab.example.com/group/app/-/merge_requests/42 --dry-run
+
+<span class="c"># block the pipeline on high+ findings or vulnerabilities</span>
+mrsentry run mr --image orders-service --fail-on high
+
+<span class="c"># what does ECR say about this repository?</span>
+mrsentry ecr status --image orders-service
+
+<span class="c"># scan and map without fixing (writes mrsentry-out/)</span>
+mrsentry scan --image orders-service:1.14.2 --repo-path .
+
+<span class="c"># remove every mrsentry comment from an MR</span>
+mrsentry clear --mr-url https://gitlab.example.com/group/app/-/merge_requests/42
+
+<span class="c"># keep the README parameter table in sync (used by the project's CI)</span>
+mrsentry config docs --readme README.md --check</code></pre>
+{% endblock %}

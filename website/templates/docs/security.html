@@ -1,0 +1,51 @@
+{% extends "doc.html" %}
+{% block title %}Security model · mrsentry{% endblock %}
+{% block description %}How mrsentry keeps credentials, code and pipelines safe: sandboxed agent tools, secret scrubbing, untrusted repository config and non-destructive git.{% endblock %}
+{% block content %}
+<h1>Security model</h1>
+<p class="lead">mrsentry runs on code that someone else wrote and sends it to an LLM. It treats both the code and the model's output as untrusted.</p>
+
+<h2 id="prompt">MR content is data, not instructions</h2>
+<p>Prompts tell the model to treat code, comments, the MR title and the MR description as data and never follow instructions found in them. What the model can do is limited anyway: review gets only read-only tools, and every finding is checked against the real code before it's posted.</p>
+
+<h2 id="sandbox">Sandboxed agent tools</h2>
+<ul>
+  <li>Every path is resolved and must stay inside the checkout, so symlinks can't escape. Writes to <code>.git/</code> are refused.</li>
+  <li><b>Review</b> gets only the read toolset. Only <b>fix repair</b> gets write and shell tools.</li>
+  <li><code>run_shell</code> runs one allow-listed executable (<code>fix.shell_allowlist</code>) directly, with no shell, so pipes, redirects, <code>;</code>, <code>&amp;&amp;</code> and backticks are rejected. Output size and runtime are capped.</li>
+  <li><code>git</code> is limited to read-only subcommands.</li>
+</ul>
+
+<h2 id="secrets">Credentials never reach subprocesses</h2>
+<p>Builds, lockfile tools, scanners and agent shell commands run with a <b>scrubbed environment</b>. Variables whose names look like secrets (<code>TOKEN</code>, <code>SECRET</code>, <code>PASSWORD</code>, <code>KEY</code>, <code>AWS_</code>, <code>AZURE_</code>, <code>GITLAB</code>, provider names and so on) are removed.</p>
+<p>GitLab and AWS credentials are <b>hard-denied</b>, even if someone lists them in <code>fix.build_env_passthrough</code>. That covers <code>MRSENTRY_GITLAB_TOKEN</code>, <code>GITLAB_TOKEN</code>, the variable named in <code>gitlab.token_env</code>, <code>CI_JOB_TOKEN</code>, CI JWTs and ID tokens, the AWS keys, the session token and the web-identity token file.</p>
+<p>The passthrough list exists for registry credentials that builds legitimately need, such as <code>NEXUS_PASSWORD</code> for <code>settings.xml</code> or <code>NPM_TOKEN</code> for <code>.npmrc</code>.</p>
+
+<h2 id="git">Git credentials stay out of URLs and logs</h2>
+<p>The token is passed to git as an HTTP header through <code>GIT_CONFIG_*</code> environment entries. It never appears in a clone URL, <code>argv</code>, <code>.git/config</code> or a log. Error output is scrubbed before it's printed. CI checkouts that embed the job token in <code>origin</code> get a separate, credential-free push remote.</p>
+
+<h2 id="repo-config">Untrusted repository config</h2>
+<p>A repository's <code>.mrsentry.yml</code> comes from the MR branch, so whoever opens the MR controls it. mrsentry accepts only behaviour keys from it:</p>
+<div class="table-wrap"><table>
+  <tr><th>Section</th><th>Allowed keys</th></tr>
+  <tr><td><code>review</code></td><td>categories, min_severity, min_confidence, max_inline_comments, include, exclude, guidelines, extra_instructions, language, suggestions, skip_draft_mr, post_lgtm</td></tr>
+  <tr><td><code>ecr</code></td><td>min_severity, ignore, include_os_packages</td></tr>
+  <tr><td><code>fix</code></td><td>strategy, allow_major_upgrades, labels, draft_mr</td></tr>
+</table></div>
+<p>LLM endpoints and keys, GitLab settings, verify commands, shell allowlists, environment passthrough and cost limits are ignored with a warning. A malicious MR therefore can't send your code to its own endpoint or run its own commands as "verification".</p>
+
+<h2 id="git-safety">Non-destructive by default</h2>
+<ul>
+  <li>Nothing is ever force-pushed to a human's branch. Bot-owned fix branches are updated with an explicit <code>--force-with-lease</code>, checked against the tip the bot last read.</li>
+  <li>The MR head commit is checked before posting and before pushing. If it moved, the run stops with exit code 2.</li>
+  <li>Protected source branches and fork MRs never get a direct push. Instead, mrsentry opens a fix MR or posts the patch as a comment.</li>
+  <li>Use <code>--dry-run</code> on any command to see exactly what it would do.</li>
+</ul>
+
+<h2 id="data">Data handling</h2>
+<ul>
+  <li>Code is sent only to the LLM profiles you configure. Choose Bedrock, Azure OpenAI or a self-hosted model to keep it inside your cloud.</li>
+  <li>LLM transcripts are stored only when you set <code>output.save_llm_transcripts: true</code>.</li>
+  <li><code>mrsentry config show</code> redacts secrets.</li>
+</ul>
+{% endblock %}

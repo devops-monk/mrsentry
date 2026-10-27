@@ -1,0 +1,130 @@
+{% extends "doc.html" %}
+{% block title %}LLM providers · mrsentry{% endblock %}
+{% block description %}Use mrsentry with Amazon Bedrock, Azure OpenAI, Anthropic, OpenAI, a LiteLLM proxy, or local OpenAI-compatible servers like vLLM and Ollama.{% endblock %}
+{% block content %}
+<h1>LLM providers</h1>
+<p class="lead">mrsentry talks to models through <a href="https://docs.litellm.ai/">LiteLLM</a>, so any provider LiteLLM supports works. You set up named <b>profiles</b>, assign them to <b>tasks</b>, and add <b>fallbacks</b> and <b>spending limits</b>.</p>
+
+<figure class="diagram">{% include "diagrams/llm-hub.svg" %}</figure>
+
+<h2 id="concepts">Concepts</h2>
+<div class="table-wrap"><table>
+  <tr><th>Concept</th><th>Config</th><th>Meaning</th></tr>
+  <tr><td>Profile</td><td><code>llm.profiles.&lt;name&gt;</code></td><td>A model and how to reach it: <code>model</code>, <code>api_base</code>, <code>api_key_env</code>, <code>api_version</code>, <code>aws_region</code>, <code>temperature</code>, <code>max_tokens</code>, <code>timeout_s</code>, <code>extra</code>.</td></tr>
+  <tr><td>Role</td><td><code>llm.roles</code></td><td>Which profile each task uses: <code>review</code> (main pass), <code>summarize</code> (critic pass), <code>fix_repair</code> (repairing a build broken by an upgrade).</td></tr>
+  <tr><td>Fallbacks</td><td><code>llm.fallbacks</code></td><td>Profiles tried in order when a call fails after its retries.</td></tr>
+  <tr><td>Limits</td><td><code>llm.max_cost_usd_per_run</code>, <code>llm.input_token_budget</code>, <code>llm.max_retries</code></td><td>Stops further calls once estimated cost or input tokens exceed the limit. Transient errors such as 429 or 5xx are retried with backoff.</td></tr>
+</table></div>
+<div class="callout"><p><b>Keys never go in files.</b> <code>api_key_env</code> names the environment variable that holds the key. Provider-standard variables (<code>ANTHROPIC_API_KEY</code>, <code>OPENAI_API_KEY</code>, <code>AZURE_API_KEY</code>, the AWS credential chain) are also picked up automatically by LiteLLM.</p></div>
+
+<h2 id="recipes">Provider recipes</h2>
+<div class="tabs">
+  <div class="tab-list" role="tablist">
+    <button role="tab" aria-selected="true">Amazon Bedrock</button>
+    <button role="tab" aria-selected="false">Azure OpenAI</button>
+    <button role="tab" aria-selected="false">Anthropic</button>
+    <button role="tab" aria-selected="false">OpenAI</button>
+    <button role="tab" aria-selected="false">LiteLLM proxy</button>
+    <button role="tab" aria-selected="false">vLLM / Ollama</button>
+  </div>
+  <div class="tab-panel active" role="tabpanel">
+    <h3>Amazon Bedrock</h3>
+    <p>Uses the normal AWS credential chain, so in GitLab CI the same OIDC role that reads ECR can call Bedrock. Use a cross-region inference profile id where your account requires one.</p>
+<pre><code>llm:
+  profiles:
+    default:
+      model: "bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+      aws_region: us-east-1</code></pre>
+    <p>IAM: <code>bedrock:InvokeModel</code> and <code>bedrock:InvokeModelWithResponseStream</code> on the model or inference profile.</p>
+  </div>
+  <div class="tab-panel" role="tabpanel">
+    <h3>Azure OpenAI</h3>
+    <p>The model string is <code>azure/&lt;deployment name&gt;</code>, not the base model name.</p>
+<pre><code>llm:
+  profiles:
+    default:
+      model: "azure/gpt-4o-review"            <span class="c"># your deployment name</span>
+      api_base: "https://acme-ai.openai.azure.com"
+      api_version: "2024-10-21"
+      api_key_env: AZURE_OPENAI_API_KEY</code></pre>
+  </div>
+  <div class="tab-panel" role="tabpanel">
+    <h3>Anthropic</h3>
+    <p>This is the default profile. Set the key and go.</p>
+<pre><code>export ANTHROPIC_API_KEY=sk-ant-…
+
+llm:
+  profiles:
+    default: { model: "anthropic/claude-sonnet-4-5", api_key_env: ANTHROPIC_API_KEY }</code></pre>
+  </div>
+  <div class="tab-panel" role="tabpanel">
+    <h3>OpenAI</h3>
+<pre><code>llm:
+  profiles:
+    default: { model: "openai/gpt-4.1", api_key_env: OPENAI_API_KEY }</code></pre>
+  </div>
+  <div class="tab-panel" role="tabpanel">
+    <h3>LiteLLM proxy</h3>
+    <p>Route through your company's LiteLLM gateway to get central keys, budgets, logging and model aliases.</p>
+<pre><code>llm:
+  profiles:
+    default:
+      model: "litellm_proxy/claude-sonnet"    <span class="c"># alias defined on the proxy</span>
+      api_base: "https://litellm.internal.example.com"
+      api_key_env: LITELLM_KEY</code></pre>
+  </div>
+  <div class="tab-panel" role="tabpanel">
+    <h3>Self-hosted (vLLM, Ollama, LM Studio, TGI)</h3>
+    <p>Anything that speaks the OpenAI API works with the <code>openai/</code> prefix and an <code>api_base</code>. Choose a model with solid tool calling, such as a recent Qwen-Coder or Llama. Models without it still work through the JSON fallback.</p>
+<pre><code>llm:
+  profiles:
+    default:
+      model: "openai/qwen2.5-coder-32b-instruct"
+      api_base: "http://vllm.internal:8000/v1"
+      api_key_env: VLLM_KEY                   <span class="c"># any value if the server has no auth</span>
+      max_tokens: 4096
+    ollama:
+      model: "ollama_chat/qwen2.5-coder:14b"
+      api_base: "http://ollama:11434"</code></pre>
+  </div>
+</div>
+
+<h2 id="mixing">Mixing models per task</h2>
+<p>Run the main review on your strongest model and the critic pass on a cheaper one, with a gateway as the safety net:</p>
+<pre><code>llm:
+  profiles:
+    strong: { model: "bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0" }
+    cheap:  { model: "azure/gpt-4o-mini", api_base: "https://acme-ai.openai.azure.com",
+              api_version: "2024-10-21", api_key_env: AZURE_OPENAI_API_KEY }
+    proxy:  { model: "litellm_proxy/claude-sonnet", api_base: "https://litellm.internal" }
+  roles:
+    review: strong
+    summarize: cheap
+    fix_repair: strong
+  fallbacks: [proxy]
+  max_cost_usd_per_run: 3</code></pre>
+
+<h2 id="override">Quick overrides</h2>
+<pre><code><span class="c"># one run, different model</span>
+mrsentry review --mr-url … --model openai/gpt-4.1
+
+<span class="c"># environment (CI variables)</span>
+MRSENTRY_LLM__PROFILES__DEFAULT__MODEL=azure/gpt-4o-review
+MRSENTRY_LLM__MAX_COST_USD_PER_RUN=2</code></pre>
+
+<h2 id="extra">Provider-specific options</h2>
+<p><code>extra</code> passes keyword arguments through to <code>litellm.completion</code> unchanged, for things like custom headers or a provider's reasoning settings:</p>
+<pre><code>llm:
+  profiles:
+    default:
+      model: "openai/gpt-4.1"
+      extra:
+        extra_headers: { "X-Team": "payments" }</code></pre>
+
+<h2 id="cost">Cost and transparency</h2>
+<ul>
+  <li>The overview note's <i>Run details</i> shows the models used, input/output tokens and the estimated cost.</li>
+  <li><code>output.save_llm_transcripts: true</code> stores every prompt and response under <code>mrsentry-out/llm-transcripts/</code> for audit. The transcripts contain code, so treat the artifacts accordingly.</li>
+  <li>Check connectivity with <code>mrsentry doctor</code>, which sends a one-word prompt to the review profile.</li>
+</ul>
+{% endblock %}
