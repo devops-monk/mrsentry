@@ -1,0 +1,48 @@
+[project]
+name = "mrsentry"
+version = "0.1.0"
+description = "AI merge-request reviewer for GitLab with full-repo context, plus AWS ECR vulnerability auto-fix"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+  "typer>=0.12",
+  "pydantic>=2.6",
+  "httpx>=0.27",
+  "pyyaml>=6.0",
+  "jinja2>=3.1",
+  "litellm>=1.40",
+  "boto3>=1.34",
+  "tomlkit>=0.12",
+  "packaging>=23.0",
+]
+
+[project.optional-dependencies]
+treesitter = ["tree-sitter-language-pack>=0.2"]
+dev = ["pytest>=8", "pytest-cov", "respx>=0.21", "ruff>=0.5", "mypy>=1.10", "types-PyYAML"]
+
+[project.scripts]
+mrsentry = "mrsentry.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mrsentry"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["B008", "UP042"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true

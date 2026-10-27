@@ -1,0 +1,75 @@
+# Language-agnostic rules. Fields: id, title, severity, category, files (globs), description, bad, good
+- id: GEN-SEC-001
+  title: Hard-coded secret or credential
+  severity: critical
+  category: security
+  files: ["**"]
+  description: API keys, passwords, tokens, private keys or connection strings with credentials committed in code or config.
+  good: Read from environment / secret manager (AWS Secrets Manager, Vault, GitLab CI masked variables).
+- id: GEN-SEC-002
+  title: Injection via string-built query or command
+  severity: critical
+  category: security
+  files: ["**"]
+  description: SQL/NoSQL/LDAP/shell/template built by concatenating or formatting untrusted input.
+  good: Parameterized queries, prepared statements, argument arrays for processes, safe template APIs.
+- id: GEN-SEC-003
+  title: Missing authorization check
+  severity: high
+  category: security
+  files: ["**"]
+  description: New endpoint/handler/operation that reads or mutates data without verifying the caller may access that resource (IDOR).
+- id: GEN-SEC-004
+  title: Sensitive data in logs or errors
+  severity: high
+  category: security
+  files: ["**"]
+  description: Logging passwords, tokens, full request bodies, PII, or returning stack traces / internal errors to clients.
+- id: GEN-SEC-005
+  title: Disabled TLS or certificate verification
+  severity: high
+  category: security
+  files: ["**"]
+  description: verify=False, InsecureSkipVerify, trust-all TrustManager, NODE_TLS_REJECT_UNAUTHORIZED=0.
+- id: GEN-SEC-006
+  title: Path traversal / unsafe file access
+  severity: high
+  category: security
+  files: ["**"]
+  description: File paths built from user input without normalization and base-directory check; unsafe archive extraction (zip slip).
+- id: GEN-SEC-007
+  title: SSRF
+  severity: high
+  category: security
+  files: ["**"]
+  description: Server fetches a URL controlled by the user without allow-listing hosts/schemes.
+- id: GEN-BUG-001
+  title: Unhandled error path / swallowed exception
+  severity: medium
+  category: reliability
+  files: ["**"]
+  description: Errors caught and ignored, empty catch blocks, or failures that leave state inconsistent.
+- id: GEN-BUG-002
+  title: Resource leak
+  severity: medium
+  category: reliability
+  files: ["**"]
+  description: Files, sockets, DB connections, streams not closed on all paths.
+- id: GEN-BUG-003
+  title: Concurrency hazard
+  severity: high
+  category: bug
+  files: ["**"]
+  description: Shared mutable state without synchronization, check-then-act races, non-atomic read-modify-write.
+- id: GEN-PERF-001
+  title: N+1 queries or I/O in a loop
+  severity: medium
+  category: performance
+  files: ["**"]
+  description: Database/HTTP call per item inside a loop where a batch call is possible.
+- id: GEN-TEST-001
+  title: Behaviour change without tests
+  severity: low
+  category: testing
+  files: ["**"]
+  description: Non-trivial logic added or changed with no corresponding test changes. Report once per MR at most.

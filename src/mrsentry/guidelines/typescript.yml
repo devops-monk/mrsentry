@@ -1,0 +1,42 @@
+- id: TS-001
+  title: Unhandled promise / missing await
+  severity: high
+  category: bug
+  files: ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx", "**/*.mjs", "**/*.cjs"]
+  description: Async call not awaited or returned; floating promises; forEach with async callback.
+- id: TS-002
+  title: XSS via raw HTML
+  severity: high
+  category: security
+  files: ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx", "**/*.vue"]
+  description: dangerouslySetInnerHTML, innerHTML, v-html, document.write with untrusted data.
+- id: TS-003
+  title: any / unsafe cast hiding a type error
+  severity: low
+  category: maintainability
+  files: ["**/*.ts", "**/*.tsx"]
+  description: "`as any`, non-null assertion `!` on values that can be undefined at runtime."
+- id: TS-004
+  title: Prototype pollution
+  severity: high
+  category: security
+  files: ["**/*.ts", "**/*.js"]
+  description: Deep merge / Object.assign of user JSON into objects without guarding __proto__/constructor.
+- id: TS-005
+  title: React hooks misuse
+  severity: medium
+  category: bug
+  files: ["**/*.tsx", "**/*.jsx"]
+  description: Missing/incorrect dependency arrays causing stale closures, hooks called conditionally, state updates in render.
+- id: TS-006
+  title: Express/Nest input not validated
+  severity: medium
+  category: security
+  files: ["**/*.ts", "**/*.js"]
+  description: req.body/query/params used without schema validation (zod/class-validator/joi).
+- id: TS-007
+  title: Regex DoS
+  severity: medium
+  category: security
+  files: ["**/*.ts", "**/*.js"]
+  description: Catastrophic backtracking regex applied to user input.

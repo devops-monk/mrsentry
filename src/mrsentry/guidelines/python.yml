@@ -1,0 +1,42 @@
+- id: PY-001
+  title: Mutable default argument
+  severity: medium
+  category: bug
+  files: ["**/*.py"]
+  description: def f(x=[]) / {} / set() shared across calls.
+- id: PY-002
+  title: Unsafe deserialization / eval
+  severity: critical
+  category: security
+  files: ["**/*.py"]
+  description: pickle/marshal/yaml.load (non-safe loader)/eval/exec on untrusted data.
+- id: PY-003
+  title: subprocess with shell=True and interpolated input
+  severity: critical
+  category: security
+  files: ["**/*.py"]
+  description: subprocess/os.system with shell=True and f-strings or concatenated user data.
+- id: PY-004
+  title: Blocking call inside async def
+  severity: medium
+  category: performance
+  files: ["**/*.py"]
+  description: requests/time.sleep/sync DB drivers inside asyncio coroutines.
+- id: PY-005
+  title: Broad except hiding errors
+  severity: medium
+  category: reliability
+  files: ["**/*.py"]
+  description: bare except / except Exception with pass or only logging, especially around I/O and transactions.
+- id: PY-006
+  title: requests without timeout
+  severity: medium
+  category: reliability
+  files: ["**/*.py"]
+  description: requests/httpx calls with no timeout can hang workers forever.
+- id: PY-007
+  title: SQL built with f-strings/format
+  severity: critical
+  category: security
+  files: ["**/*.py"]
+  description: cursor.execute(f"... {x}") or .format/% with user input; use parameters.

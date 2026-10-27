@@ -1,0 +1,264 @@
+"""mrsentry command-line interface."""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import shutil
+import sys
+from pathlib import Path
+from typing import Any
+
+import typer
+import yaml
+
+from . import __version__
+from .config import (
+    Settings,
+    config_reference_markdown,
+    load_settings,
+    redacted_dump,
+)
+from .errors import ExitCode, MrsentryError
+
+app = typer.Typer(add_completion=False, no_args_is_help=True, rich_markup_mode=None,
+                  help="AI merge-request review for GitLab + AWS ECR vulnerability auto-fix.")
+config_app = typer.Typer(no_args_is_help=True, help="Inspect and document configuration.")
+run_app = typer.Typer(no_args_is_help=True, help="Orchestrated pipeline flows.")
+ecr_app = typer.Typer(no_args_is_help=True, help="ECR helpers.")
+app.add_typer(config_app, name="config")
+app.add_typer(run_app, name="run")
+app.add_typer(ecr_app, name="ecr")
+
+log = logging.getLogger("mrsentry")
+
+# ---- shared options -----------------------------------------------------------------------------------------
+ConfigOpt = typer.Option(None, "--config", "-c", help="Org/CI config YAML (env: MRSENTRY_CONFIG).")
+MrUrlOpt = typer.Option(None, "--mr-url", help="Full MR URL (sets gitlab url, project and MR).")
+ProjectOpt = typer.Option(None, "--project", "-p", help="Project id or path (env: CI_PROJECT_ID).")
+MrOpt = typer.Option(None, "--mr", "-m", help="MR IID (env: CI_MERGE_REQUEST_IID).")
+GitlabUrlOpt = typer.Option(None, "--gitlab-url", help="GitLab base URL (env: CI_SERVER_URL).")
+RepoPathOpt = typer.Option(None, "--repo-path", help="Use this local checkout instead of cloning.")
+DryRunOpt = typer.Option(None, "--dry-run/--no-dry-run", help="Do not write to GitLab or push.")
+OutDirOpt = typer.Option(None, "--output-dir", "-o", help="Artifacts directory (default mrsentry-out).")
+FailOnOpt = typer.Option(None, "--fail-on", help="Exit 1 if a finding/vuln >= severity "
+                         "(critical|high|medium|low|info).")
+ModelOpt = typer.Option(None, "--model", help="Override llm.profiles.default.model (LiteLLM model string).")
+VerboseOpt = typer.Option(False, "--verbose", "-v", help="Debug logging.")
+
+
+def _setup_logging(level: str, verbose: bool) -> None:
+    logging.basicConfig(level=logging.DEBUG if verbose else getattr(logging, level.upper(), logging.INFO),
+                        format="%(levelname)s %(name)s: %(message)s", stream=sys.stderr)
+    for noisy in ("httpx", "httpcore", "LiteLLM", "litellm", "botocore", "urllib3", "boto3"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
+
+def _overrides(*, mr_url: str | None = None, project: str | None = None, mr: int | None = None,
+               gitlab_url: str | None = None, dry_run: bool | None = None, out_dir: str | None = None,
+               fail_on: str | None = None, model: str | None = None, extra: dict | None = None) -> dict:
+    o: dict[str, Any] = {"gitlab": {}, "output": {}, "llm": {}}
+    if mr_url:
+        from .context import parse_mr_url
+
+        base, path, iid = parse_mr_url(mr_url, gitlab_url or os.environ.get("CI_SERVER_URL", ""))
+        o["gitlab"].update({"url": gitlab_url or base, "project": path, "mr_iid": iid})
+    if project:
+        o["gitlab"]["project"] = project
+    if mr:
+        o["gitlab"]["mr_iid"] = mr
+    if gitlab_url:
+        o["gitlab"]["url"] = gitlab_url
+    if dry_run is not None:
+        o["dry_run"] = dry_run
+    if out_dir:
+        o["output"]["dir"] = out_dir
+    if fail_on:
+        o["output"]["fail_on"] = fail_on
+    for k, v in (extra or {}).items():
+        node = o
+        parts = k.split(".")
+        for p in parts[:-1]:
+            node = node.setdefault(p, {})
+        if v is not None:
+            node[parts[-1]] = v
+    return o
+
+
+def _settings(config: str | None, overrides: dict, verbose: bool, model: str | None = None,
+              repo_dir: str | None = None) -> Settings:
+    s, warns = load_settings(config, repo_dir=repo_dir, cli_overrides=overrides)
+    if model:
+        prof = s.llm.profiles.get("default")
+        data = s.model_dump()
+        data["llm"]["profiles"]["default"] = {**(prof.model_dump() if prof else {}), "model": model}
+        s = Settings.model_validate(data)
+    _setup_logging(s.log_level, verbose)
+    for w in warns:
+        log.warning(w)
+    return s
+
+
+def _run(fn, *args, **kw) -> None:
+    try:
+        code = fn(*args, **kw)
+    except MrsentryError as e:
+        log.error("%s", e)
+        raise typer.Exit(e.exit_code) from e
+    except KeyboardInterrupt:
+        raise typer.Exit(130) from None
+    raise typer.Exit(code or 0)
+
+
+def _print_flow(res) -> int:
+    for m in res.messages:
+        typer.echo(f"• {m}", err=True)
+    if res.review is not None:
+        c = res.review.counts()
+        typer.echo(f"review: {len(res.review.findings)} finding(s) "
+                   f"({', '.join(f'{k}={v}' for k, v in c.items() if v)}) verdict={res.review.verdict}")
+    if res.publish is not None:
+        p = res.publish
+        typer.echo(f"published: {len(p.posted)} new, {len(p.skipped_existing)} already posted, "
+                   f"{len(p.resolved)} resolved, {len(p.overview_only)} overview-only")
+        for e in p.errors:
+            typer.echo(f"  error: {e}", err=True)
+    if res.scan is not None:
+        typer.echo(res.scan.summary_line())
+    if res.fix is not None:
+        typer.echo(res.fix.summary_line())
+    for a in res.artifacts:
+        typer.echo(f"artifact: {a}")
+    return res.exit_code
+
+
+# ---- commands ------------------------------------------------------------------------------------------------
+@app.command()
+def version() -> None:
+    """Print version."""
+    typer.echo(__version__)
+
+
+@app.command()
+def review(config: str | None = ConfigOpt, mr_url: str | None = MrUrlOpt, project: str | None = ProjectOpt,
+           mr: int | None = MrOpt, gitlab_url: str | None = GitlabUrlOpt, repo_path: str | None = RepoPathOpt,
+           dry_run: bool | None = DryRunOpt, output_dir: str | None = OutDirOpt, fail_on: str | None = FailOnOpt,
+           model: str | None = ModelOpt,
+           full: bool = typer.Option(False, "--full", help="Re-review every file (ignore incremental cache)."),
+           verbose: bool = VerboseOpt) -> None:
+    """Review a GitLab merge request with full-repo context and post inline comments + overview."""
+    def go() -> int:
+        extra = {"review.incremental": False} if full else None
+        s = _settings(config, _overrides(mr_url=mr_url, project=project, mr=mr, gitlab_url=gitlab_url,
+                                         dry_run=dry_run, out_dir=output_dir, fail_on=fail_on, extra=extra),
+                      verbose, model)
+        from .flows import review_flow
+
+        return _print_flow(review_flow(s, repo_path=repo_path))
+    _run(go)
+
+
+@app.command()
+def clear(config: str | None = ConfigOpt, mr_url: str | None = MrUrlOpt, project: str | None = ProjectOpt,
+          mr: int | None = MrOpt, gitlab_url: str | None = GitlabUrlOpt, dry_run: bool | None = DryRunOpt,
+          verbose: bool = VerboseOpt) -> None:
+    """Delete all mrsentry notes and drafts from an MR."""
+    def go() -> int:
+        s = _settings(config, _overrides(mr_url=mr_url, project=project, mr=mr, gitlab_url=gitlab_url,
+                                         dry_run=dry_run), verbose)
+        from .context import gitlab_client, require_mr, require_project
+        from .review.publisher import Publisher
+
+        gl = gitlab_client(s)
+        proj = gl.project(require_project(s))
+        pub = Publisher(gl, proj["id"], require_mr(s), {}, bot_user_id=gl.current_user().get("id"),
+                        dry_run=s.dry_run)
+        n = pub.clear()
+        typer.echo(f"{'would delete' if s.dry_run else 'deleted'} {n} note(s)")
+        return 0
+    _run(go)
+
+
+@app.command()
+def doctor(config: str | None = ConfigOpt, offline: bool = typer.Option(False, help="Skip network checks."),
+           llm_check: bool = typer.Option(True, "--llm/--no-llm", help="Send a tiny prompt to the LLM."),
+           verbose: bool = VerboseOpt) -> None:
+    """Check configuration, credentials, permissions and toolchains."""
+    def go() -> int:
+        from .doctor import run_doctor
+
+        s = _settings(config, {}, verbose)
+        ok = run_doctor(s, offline=offline, llm_check=llm_check, echo=typer.echo)
+        return 0 if ok else ExitCode.CONFIG
+    _run(go)
+
+
+# ---- config -------------------------------------------------------------------------------------------------
+@config_app.command("show")
+def config_show(config: str | None = ConfigOpt, repo_dir: str | None = typer.Option(None, "--repo-dir"),
+                fmt: str = typer.Option("yaml", "--format", help="yaml|json")) -> None:
+    """Print the effective configuration (secrets redacted)."""
+    def go() -> int:
+        s, warns = load_settings(config, repo_dir=repo_dir)
+        for w in warns:
+            typer.echo(f"warning: {w}", err=True)
+        data = redacted_dump(s)
+        typer.echo(json.dumps(data, indent=2) if fmt == "json" else yaml.safe_dump(data, sort_keys=False))
+        return 0
+    _run(go)
+
+
+@config_app.command("validate")
+def config_validate(config: str | None = ConfigOpt,
+                    repo_dir: str | None = typer.Option(None, "--repo-dir")) -> None:
+    """Validate configuration files and environment."""
+    def go() -> int:
+        _, warns = load_settings(config, repo_dir=repo_dir)
+        for w in warns:
+            typer.echo(f"warning: {w}")
+        typer.echo("configuration OK")
+        return 0
+    _run(go)
+
+
+@config_app.command("docs")
+def config_docs(readme: str | None = typer.Option(None, help="Rewrite the reference block in this README."),
+                check: bool = typer.Option(False, help="Exit 1 if README is out of date.")) -> None:
+    """Print (or update in README) the full configuration reference table."""
+    table = config_reference_markdown()
+    if not readme:
+        typer.echo(table)
+        raise typer.Exit(0)
+    p = Path(readme)
+    text = p.read_text()
+    start, end = "<!-- config-reference:start -->", "<!-- config-reference:end -->"
+    if start not in text or end not in text:
+        typer.echo(f"markers {start} / {end} not found in {readme}", err=True)
+        raise typer.Exit(ExitCode.CONFIG)
+    new = text.split(start)[0] + start + "\n" + table + end + text.split(end, 1)[1]
+    if check:
+        raise typer.Exit(0 if new == text else 1)
+    p.write_text(new)
+    typer.echo(f"updated {readme}")
+
+
+@config_app.command("init")
+def config_init(path: str = typer.Argument("mrsentry.yml"),
+                force: bool = typer.Option(False, help="Overwrite an existing file.")) -> None:
+    """Write a starter config file."""
+    p = Path(path)
+    if p.exists() and not force:
+        typer.echo(f"{p} exists (use --force)", err=True)
+        raise typer.Exit(ExitCode.CONFIG)
+    src = Path(__file__).parent / "templates" / "mrsentry.example.yml"
+    shutil.copyfile(src, p)
+    typer.echo(f"wrote {p}")
+
+
+def main() -> None:
+    app()
+
+
+if __name__ == "__main__":
+    main()

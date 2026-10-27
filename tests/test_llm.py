@@ -1,0 +1,106 @@
+import pytest
+from pydantic import BaseModel
+
+from mrsentry.config import LLMConfig, LLMProfile
+from mrsentry.errors import LLMError
+from mrsentry.llm import LLM, BudgetExceeded
+from mrsentry.llm.client import _clean_schema, profile_kwargs
+
+from .conftest import ScriptedLLM, response, tool_call
+
+
+class Out(BaseModel):
+    answer: int
+
+
+class FakeTools:
+    def __init__(self):
+        self.called = []
+
+    def schemas(self):
+        return [{"type": "function", "function": {"name": "grep", "parameters": {"type": "object"}}}]
+
+    def call(self, name, args):
+        self.called.append((name, args))
+        return "src/x.py:1:match"
+
+
+def cfg(**kw):
+    return LLMConfig(profiles={"default": LLMProfile(model="openai/x"), "backup": LLMProfile(model="openai/y")},
+                     max_retries=0, **kw)
+
+
+def test_structured_direct():
+    fake = ScriptedLLM([response(calls=[tool_call("submit", {"answer": 42})])])
+    llm = LLM(cfg(), completion_fn=fake)
+    assert llm.structured("review", [{"role": "user", "content": "q"}], Out).answer == 42
+    assert fake.calls[0]["tool_choice"]["function"]["name"] == "submit"
+    assert llm.usage.input_tokens == 100
+
+
+def test_agent_loop_uses_tools_then_submits():
+    fake = ScriptedLLM([response(calls=[tool_call("grep", {"pattern": "x"})]),
+                        response(calls=[tool_call("submit", {"answer": 1}, id="c2")])])
+    tools = FakeTools()
+    out = LLM(cfg(), completion_fn=fake).structured("review", [{"role": "user", "content": "q"}], Out,
+                                                    tools=tools, max_steps=3)
+    assert out.answer == 1 and tools.called == [("grep", {"pattern": "x"})]
+    # tool result was fed back
+    assert any(m.get("role") == "tool" for m in fake.calls[1]["messages"])
+
+
+def test_validation_repair():
+    fake = ScriptedLLM([response(calls=[tool_call("submit", {"answer": "nope"})]),
+                        response(calls=[tool_call("submit", {"answer": 3}, id="c2")])])
+    assert LLM(cfg(), completion_fn=fake).structured("review", [], Out, tools=FakeTools(),
+                                                     max_steps=3).answer == 3
+
+
+def test_text_json_fallback():
+    fake = ScriptedLLM([response(content='Sure ```json\n{"answer": 5}\n```')])
+    assert LLM(cfg(), completion_fn=fake).structured("review", [], Out).answer == 5
+
+
+def test_fallback_profile():
+    def boom(kw):
+        raise RuntimeError("bad request")
+
+    fake = ScriptedLLM([boom, response(calls=[tool_call("submit", {"answer": 9})])])
+    llm = LLM(cfg(fallbacks=["backup"]), completion_fn=fake)
+    assert llm.structured("review", [], Out).answer == 9
+    assert [c["model"] for c in fake.calls] == ["openai/x", "openai/y"]
+
+
+def test_all_fail():
+    def boom(kw):
+        raise RuntimeError("bad request")
+
+    with pytest.raises(LLMError):
+        LLM(cfg(), completion_fn=ScriptedLLM([boom])).text("review", [])
+
+
+def test_budget():
+    llm = LLM(cfg(input_token_budget=50), completion_fn=ScriptedLLM([response(content="a")]))
+    llm.text("review", [])
+    with pytest.raises(BudgetExceeded):
+        llm.text("review", [])
+
+
+def test_api_key_env(monkeypatch):
+    p = LLMProfile(model="azure/dep", api_key_env="AZ_KEY", api_base="https://a", api_version="2024")
+    with pytest.raises(LLMError):
+        profile_kwargs(p)
+    monkeypatch.setenv("AZ_KEY", "k")
+    kw = profile_kwargs(p)
+    assert kw["api_key"] == "k" and kw["api_version"] == "2024" and kw["api_base"] == "https://a"
+
+
+def test_clean_schema_inlines_refs():
+    class Inner(BaseModel):
+        x: int
+
+    class Outer(BaseModel):
+        inner: Inner
+
+    s = _clean_schema(Outer.model_json_schema())
+    assert "$defs" not in s and s["properties"]["inner"]["properties"]["x"]["type"] == "integer"

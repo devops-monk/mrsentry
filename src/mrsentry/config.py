@@ -1,0 +1,428 @@
+"""Configuration models and layered loader.
+
+Precedence (highest first): CLI overrides > environment > repo `.mrsentry.yml` (trusted keys only)
+> org config (`MRSENTRY_CONFIG` file) > defaults.
+
+Environment variables use the `MRSENTRY_` prefix with `__` as the nesting delimiter, e.g.
+`MRSENTRY_REVIEW__MAX_INLINE_COMMENTS=10` or `MRSENTRY_LLM__PROFILES__DEFAULT__MODEL=azure/gpt-4o`.
+Values are parsed as YAML scalars/lists, so `MRSENTRY_REVIEW__EXCLUDE='["**/*.lock"]'` works.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import re
+from datetime import timedelta
+from enum import Enum
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic_core import to_jsonable_python
+
+from .errors import ConfigError
+
+ENV_PREFIX = "MRSENTRY_"
+REPO_CONFIG_NAMES = (".mrsentry.yml", ".mrsentry.yaml")
+
+
+class Severity(str, Enum):
+    critical = "critical"
+    high = "high"
+    medium = "medium"
+    low = "low"
+    info = "info"
+
+    @property
+    def rank(self) -> int:
+        return {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}[self.value]
+
+    @classmethod
+    def parse(cls, value: str) -> Severity:
+        v = value.strip().lower()
+        aliases = {"informational": "info", "untriaged": "info", "undefined": "info", "moderate": "medium"}
+        return cls(aliases.get(v, v))
+
+
+def parse_duration(value: str | int | float | timedelta) -> timedelta:
+    if isinstance(value, timedelta):
+        return value
+    if isinstance(value, int | float):
+        return timedelta(seconds=value)
+    m = re.fullmatch(r"\s*(\d+)\s*([smhdw]?)\s*", str(value))
+    if not m:
+        raise ValueError(f"invalid duration {value!r} (use e.g. 30m, 24h, 7d)")
+    n, unit = int(m.group(1)), m.group(2) or "s"
+    return timedelta(seconds=n * {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}[unit])
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
+
+class GitLabConfig(_Model):
+    url: str = Field("", description="GitLab base URL, e.g. https://gitlab.example.com. Defaults to $CI_SERVER_URL.")
+    token: str = Field("", description="Bot token (project/group access token or PAT) with `api` + "
+                       "`write_repository`. Prefer env MRSENTRY_GITLAB_TOKEN. CI_JOB_TOKEN cannot post notes.")
+    verify_ssl: bool = Field(True, description="Verify TLS certificates.")
+    ca_bundle: str = Field("", description="Path to a custom CA bundle for self-managed GitLab.")
+    timeout_s: float = Field(30.0, description="HTTP timeout in seconds.")
+    max_retries: int = Field(4, description="Retries on 429/5xx with exponential backoff.")
+    project: str = Field("", description="Project id or path (group/name). Defaults to $CI_PROJECT_ID.")
+    mr_iid: int = Field(0, description="Merge request IID. Defaults to $CI_MERGE_REQUEST_IID.")
+
+
+class LLMProfile(_Model):
+    model: str = Field(..., description="LiteLLM model string: `bedrock/<model-id>`, `azure/<deployment>`, "
+                       "`anthropic/<model>`, `openai/<model>`, `litellm_proxy/<model>`, ...")
+    api_base: str = Field("", description="Endpoint override (Azure endpoint, LiteLLM proxy, vLLM, Ollama ...).")
+    api_key_env: str = Field("", description="Name of the env var holding the API key (never put keys in files).")
+    api_version: str = Field("", description="Azure OpenAI API version.")
+    aws_region: str = Field("", description="Bedrock region (falls back to AWS_REGION / default chain).")
+    temperature: float = Field(0.1, description="Sampling temperature.")
+    max_tokens: int = Field(8192, description="Max output tokens per call.")
+    timeout_s: float = Field(180.0, description="Per-request timeout.")
+    extra: dict[str, Any] = Field(default_factory=dict, description="Extra kwargs passed to litellm.completion.")
+
+
+class LLMRoles(_Model):
+    review: str = Field("default", description="Profile used for the main review pass.")
+    summarize: str = Field("default", description="Profile used for the critic/summarizer pass.")
+    fix_repair: str = Field("default", description="Profile used for repairing builds broken by dependency bumps.")
+
+
+class LLMConfig(_Model):
+    profiles: dict[str, LLMProfile] = Field(
+        default_factory=lambda: {"default": LLMProfile(model="anthropic/claude-sonnet-4-5")},
+        description="Named model profiles.")
+    roles: LLMRoles = Field(default_factory=LLMRoles, description="Which profile each task uses.")
+    fallbacks: list[str] = Field(default_factory=list, description="Profiles tried in order when a call fails.")
+    max_retries: int = Field(3, description="Retries per call (rate limits, transient errors).")
+    max_cost_usd_per_run: float = Field(5.0, description="Abort further LLM calls once estimated cost exceeds this.")
+    input_token_budget: int = Field(600_000, description="Total input-token budget for one review run.")
+
+
+class AgentConfig(_Model):
+    enabled: bool = Field(True, description="Let the model call read-only repo tools to verify findings.")
+    max_steps: int = Field(12, description="Max tool-calling rounds per review unit.")
+    tool_timeout_s: int = Field(20, description="Timeout for a single tool call.")
+    max_tool_output_chars: int = Field(20_000, description="Truncate tool output beyond this many characters.")
+
+
+class ReviewConfig(_Model):
+    enabled: bool = Field(True, description="Run the AI code review step.")
+    categories: list[str] = Field(
+        default_factory=lambda: ["bug", "security", "performance", "reliability", "maintainability", "testing"],
+        description="Review categories the model may report.")
+    min_severity: Severity = Field(Severity.medium, description="Lowest severity posted as an inline comment.")
+    min_confidence: float = Field(0.6, description="Drop findings with model confidence below this (0-1).")
+    max_inline_comments: int = Field(25, description="Cap on inline comments per run (highest severity first).")
+    include: list[str] = Field(default_factory=lambda: ["**"], description="Glob patterns of files to review.")
+    exclude: list[str] = Field(
+        default_factory=lambda: ["**/*.lock", "**/package-lock.json", "**/pnpm-lock.yaml", "**/yarn.lock",
+                                 "**/*.min.js", "**/*.map", "**/dist/**", "**/build/**", "**/generated/**",
+                                 "**/vendor/**", "**/*.snap", "**/*.svg", "**/*.png", "**/*.jpg"],
+        description="Glob patterns of files to skip.")
+    max_file_diff_lines: int = Field(1500, description="Files with larger diffs are reviewed hunk-group by hunk-group.")
+    unit_token_target: int = Field(24_000, description="Approximate input tokens per review unit (chunk size).")
+    concurrency: int = Field(4, description="Parallel review units.")
+    agent: AgentConfig = Field(default_factory=AgentConfig, description="Agentic tool-use settings.")
+    summarizer: bool = Field(True, description="Run a critic pass that removes noise and duplicates.")
+    incremental: bool = Field(True, description="Skip files whose diff is identical to the last reviewed one.")
+    suggestions: bool = Field(True, description="Emit GitLab ```suggestion``` blocks when safe.")
+    guidelines: list[str] = Field(
+        default_factory=lambda: ["bundled:general", "bundled:java", "bundled:python", "bundled:typescript",
+                                 "repo:.mrsentry/guidelines.yml"],
+        description="Guideline packs: `bundled:<name>`, `repo:<path>` or an absolute path.")
+    extra_instructions: str = Field("", description="Free-text team instructions appended to the prompt.")
+    language: str = Field("English", description="Language used for comments.")
+    skip_draft_mr: bool = Field(False, description="Skip MRs marked Draft.")
+    resolve_fixed: bool = Field(True, description="Resolve bot threads whose finding no longer reproduces.")
+    post_lgtm: bool = Field(True, description="Post an overview note even when there are no findings.")
+
+
+class OnStale(str, Enum):
+    rescan = "rescan"
+    local = "local"
+    warn = "warn"
+    fail = "fail"
+
+
+class IgnoreEntry(_Model):
+    id: str = Field(..., description="CVE / GHSA id to ignore.")
+    reason: str = Field(..., description="Why it is accepted.")
+    expires: str = Field("", description="ISO date after which the ignore stops applying.")
+    package: str = Field("", description="Limit the ignore to one package name.")
+
+
+class ECRConfig(_Model):
+    enabled: bool = Field(True, description="Run the ECR vulnerability step when an image is given.")
+    image: str = Field("", description="ECR repository[:tag|@digest] or full URI "
+                       "<acct>.dkr.ecr.<region>.amazonaws.com/<repo>:<tag>.")
+    region: str = Field("", description="AWS region (falls back to AWS_REGION / default chain).")
+    registry_id: str = Field("", description="AWS account id of the registry (default: caller account).")
+    tag_strategy: Literal["explicit", "latest-pushed", "semver"] = Field(
+        "latest-pushed", description="How to pick the image when no tag/digest is given.")
+    tag_filter: str = Field("", description="Regex limiting candidate tags for latest-pushed/semver.")
+    min_severity: Severity = Field(Severity.high, description="Lowest vulnerability severity to act on.")
+    freshness_max_age: str = Field("24h", description="Findings older than this are considered stale.")
+    on_stale: OnStale = Field(OnStale.rescan, description="rescan (BASIC only, then local), local (Trivy/Grype), "
+                              "warn, or fail when findings are stale or missing.")
+    local_scanner: Literal["trivy", "grype"] = Field("trivy", description="Scanner used for local fallback.")
+    rescan_wait_s: int = Field(600, description="Max seconds to wait for a triggered StartImageScan.")
+    include_os_packages: Literal["report", "ignore"] = Field(
+        "report", description="OS/base-image packages are reported (with base image hint) or ignored.")
+    ignore: list[IgnoreEntry] = Field(default_factory=list, description="Accepted vulnerabilities.")
+
+    @field_validator("freshness_max_age")
+    @classmethod
+    def _dur(cls, v: str) -> str:
+        parse_duration(v)
+        return v
+
+
+class FixConfig(_Model):
+    enabled: bool = Field(True, description="Allow the fix step.")
+    mode: Literal["new-mr", "existing-mr"] = Field("new-mr", description="Open a new MR or push into the MR.")
+    target_branch: str = Field("", description="Base branch for new fix MRs (default: project default branch).")
+    branch_prefix: str = Field("mrsentry/vuln-fix", description="Prefix for fix branches.")
+    strategy: Literal["prefer-direct-upgrade", "pin-transitive"] = Field(
+        "prefer-direct-upgrade", description="For transitive deps: try bumping the direct parent first, or pin.")
+    allow_major_upgrades: bool = Field(False, description="Allow fixes that cross a major version.")
+    verify: dict[str, str] = Field(default_factory=dict, description="Verification command per ecosystem "
+                                   "(maven, gradle, npm, yarn, pnpm, poetry, uv, pip). Empty = skip build.")
+    verify_timeout_s: int = Field(1800, description="Timeout for each verify command.")
+    allow_llm_repair: bool = Field(True, description="Let the LLM edit code when a bump breaks verification.")
+    max_repair_iterations: int = Field(3, description="Max LLM repair rounds.")
+    shell_allowlist: list[str] = Field(
+        default_factory=lambda: ["mvn", "./mvnw", "gradle", "./gradlew", "npm", "npx", "pnpm", "yarn", "node",
+                                 "python", "python3", "pip", "poetry", "uv", "pytest", "tsc", "java", "javac"],
+        description="Executables the repair agent may run.")
+    draft_mr: bool = Field(False, description="Open fix MRs as Draft.")
+    labels: list[str] = Field(default_factory=lambda: ["security", "mrsentry"], description="Labels on fix MRs.")
+    assign_to_author: bool = Field(True, description="Assign fix MRs to the original MR author (existing-mr mode).")
+    commit_author_name: str = Field("mrsentry-bot", description="Git author name for fix commits.")
+    commit_author_email: str = Field("mrsentry-bot@noreply.local", description="Git author email.")
+    registry_mirrors: dict[str, str] = Field(default_factory=dict, description="Registry base URLs per ecosystem "
+                                             "(maven, npm, pypi) for upgrade lookups, e.g. Nexus/Artifactory.")
+
+
+class OutputConfig(_Model):
+    dir: str = Field("mrsentry-out", description="Directory for JSON/SARIF/CodeQuality/dotenv artifacts.")
+    formats: list[str] = Field(default_factory=lambda: ["json", "codequality", "dotenv", "markdown"],
+                               description="Artifacts to write: json, markdown, sarif, codequality, dotenv.")
+    save_llm_transcripts: bool = Field(False, description="Store every prompt/response for audit (may hold code).")
+    fail_on: Severity | None = Field(None, description="Exit 1 if any finding/vuln >= this severity.")
+
+
+class Settings(_Model):
+    gitlab: GitLabConfig = Field(default_factory=GitLabConfig)
+    llm: LLMConfig = Field(default_factory=LLMConfig)
+    review: ReviewConfig = Field(default_factory=ReviewConfig)
+    ecr: ECRConfig = Field(default_factory=ECRConfig)
+    fix: FixConfig = Field(default_factory=FixConfig)
+    output: OutputConfig = Field(default_factory=OutputConfig)
+    dry_run: bool = Field(False, description="Do everything except write to GitLab / push.")
+    log_level: str = Field("INFO", description="DEBUG, INFO, WARNING, ERROR.")
+
+
+# Keys a repository's own .mrsentry.yml may set. Anything that could redirect secrets/code (LLM endpoints,
+# tokens, shell commands, cost limits) must come from org config / CI variables.
+REPO_TRUSTED_KEYS: dict[str, set[str] | None] = {
+    "review": {"categories", "min_severity", "min_confidence", "max_inline_comments", "include", "exclude",
+               "guidelines", "extra_instructions", "language", "suggestions", "skip_draft_mr", "post_lgtm"},
+    "ecr": {"min_severity", "ignore", "include_os_packages"},
+    "fix": {"strategy", "allow_major_upgrades", "labels", "draft_mr"},
+}
+
+
+def _deep_merge(base: dict, override: dict) -> dict:
+    out = copy.deepcopy(base)
+    for k, v in override.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _deep_merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def filter_repo_config(data: dict) -> tuple[dict, list[str]]:
+    kept: dict = {}
+    dropped: list[str] = []
+    for section, val in (data or {}).items():
+        allowed = REPO_TRUSTED_KEYS.get(section)
+        if allowed is None or not isinstance(val, dict):
+            dropped.append(section)
+            continue
+        for k, v in val.items():
+            if k in allowed:
+                kept.setdefault(section, {})[k] = v
+            else:
+                dropped.append(f"{section}.{k}")
+    return kept, dropped
+
+
+def env_overrides(environ: dict[str, str] | None = None) -> dict:
+    environ = dict(os.environ if environ is None else environ)
+    out: dict = {}
+    for key, raw in environ.items():
+        if not key.startswith(ENV_PREFIX) or "__" not in key:
+            continue
+        path = [p.lower() for p in key[len(ENV_PREFIX):].split("__")]
+        try:
+            value = yaml.safe_load(raw) if raw.strip() else ""
+        except yaml.YAMLError:
+            value = raw
+        if path[-1] in ("token", "model", "api_base", "url", "image", "project", "api_version"):
+            value = raw  # keep strings verbatim (e.g. tokens that look like numbers)
+        node = out
+        for p in path[:-1]:
+            node = node.setdefault(p, {})
+        node[path[-1]] = value
+    # Convenience / CI-native variables.
+    conv = {}
+    if environ.get("MRSENTRY_GITLAB_TOKEN"):
+        conv.setdefault("gitlab", {})["token"] = environ["MRSENTRY_GITLAB_TOKEN"]
+    if environ.get("MRSENTRY_CONFIG_DRY_RUN"):
+        conv["dry_run"] = environ["MRSENTRY_CONFIG_DRY_RUN"].lower() in ("1", "true", "yes")
+    return _deep_merge(conv, out)
+
+
+def ci_defaults(environ: dict[str, str] | None = None) -> dict:
+    env = os.environ if environ is None else environ
+    gl: dict[str, Any] = {}
+    if env.get("CI_SERVER_URL"):
+        gl["url"] = env["CI_SERVER_URL"]
+    if env.get("CI_PROJECT_ID"):
+        gl["project"] = env["CI_PROJECT_ID"]
+    if env.get("CI_MERGE_REQUEST_IID"):
+        gl["mr_iid"] = int(env["CI_MERGE_REQUEST_IID"])
+    if env.get("GITLAB_TOKEN") and not env.get("MRSENTRY_GITLAB_TOKEN"):
+        gl["token"] = env["GITLAB_TOKEN"]
+    return {"gitlab": gl} if gl else {}
+
+
+def _read_yaml(path: Path) -> dict:
+    try:
+        data = yaml.safe_load(path.read_text()) or {}
+    except (OSError, yaml.YAMLError) as e:
+        raise ConfigError(f"cannot read config {path}: {e}") from e
+    if not isinstance(data, dict):
+        raise ConfigError(f"config {path} must be a mapping")
+    return data
+
+
+def find_repo_config(repo_dir: Path) -> Path | None:
+    for name in REPO_CONFIG_NAMES:
+        p = repo_dir / name
+        if p.is_file():
+            return p
+    return None
+
+
+def load_settings(
+    config_file: str | Path | None = None,
+    repo_dir: str | Path | None = None,
+    cli_overrides: dict | None = None,
+    environ: dict[str, str] | None = None,
+) -> tuple[Settings, list[str]]:
+    """Return (settings, warnings)."""
+    env = dict(os.environ if environ is None else environ)
+    warnings: list[str] = []
+    data: dict = ci_defaults(env)
+
+    org_path = config_file or env.get("MRSENTRY_CONFIG")
+    if org_path:
+        p = Path(org_path)
+        if not p.is_file():
+            raise ConfigError(f"config file not found: {p}")
+        data = _deep_merge(data, _read_yaml(p))
+
+    if repo_dir:
+        rp = find_repo_config(Path(repo_dir))
+        if rp and (not org_path or Path(org_path).resolve() != rp.resolve()):
+            kept, dropped = filter_repo_config(_read_yaml(rp))
+            if dropped:
+                warnings.append(f"{rp.name}: ignored untrusted keys {', '.join(sorted(dropped))} "
+                                "(set them in org config or CI variables)")
+            data = _deep_merge(data, kept)
+
+    data = _deep_merge(data, env_overrides(env))
+    if cli_overrides:
+        data = _deep_merge(data, _prune_none(cli_overrides))
+    try:
+        settings = Settings.model_validate(data)
+    except ValidationError as e:
+        raise ConfigError(f"invalid configuration:\n{e}") from e
+    return settings, warnings
+
+
+def apply_repo_config(settings: Settings, repo_dir: str | Path) -> tuple[Settings, list[str]]:
+    """Layer a repo's trusted `.mrsentry.yml` keys under already-resolved settings.
+
+    A repo value is applied only where the resolved value is still the built-in default, so org config,
+    env vars and CLI flags keep precedence over the (MR-author-controlled) repo file.
+    """
+    rp = find_repo_config(Path(repo_dir))
+    if not rp:
+        return settings, []
+    kept, dropped = filter_repo_config(_read_yaml(rp))
+    warnings = []
+    if dropped:
+        warnings.append(f"{rp.name}: ignored untrusted keys {', '.join(sorted(dropped))} "
+                        "(set them in org config or CI variables)")
+    data = settings.model_dump(mode="json")
+    default = Settings().model_dump(mode="json")
+    for section, values in kept.items():
+        for k, v in values.items():
+            if data[section][k] == default[section][k]:
+                data[section][k] = v
+    try:
+        return Settings.model_validate(data), warnings
+    except ValidationError as e:
+        raise ConfigError(f"invalid {rp.name}:\n{e}") from e
+
+
+def _prune_none(d: dict) -> dict:
+    out = {}
+    for k, v in d.items():
+        if isinstance(v, dict):
+            sub = _prune_none(v)
+            if sub:
+                out[k] = sub
+        elif v is not None:
+            out[k] = v
+    return out
+
+
+def redacted_dump(settings: Settings) -> dict:
+    data = settings.model_dump(mode="json")
+    if data["gitlab"].get("token"):
+        data["gitlab"]["token"] = "***"
+    return data
+
+
+def config_reference_markdown() -> str:
+    """Render a Markdown table of every config key (used for README generation)."""
+    rows = ["| Key | Env var | Type | Default | Description |", "|---|---|---|---|---|"]
+
+    def walk(model: type[BaseModel], prefix: list[str]) -> None:
+        for name, field in model.model_fields.items():
+            ann = field.annotation
+            path = [*prefix, name]
+            if isinstance(ann, type) and issubclass(ann, BaseModel):
+                walk(ann, path)
+                continue
+            default = to_jsonable_python(field.get_default(call_default_factory=True))
+            tname = getattr(ann, "__name__", None) or str(ann).replace("typing.", "")
+            dflt = "" if default in ("", None, [], {}) else f"`{json.dumps(default)}`"
+            dflt = dflt.replace("|", "\\|")
+            env = ENV_PREFIX + "__".join(p.upper() for p in path)
+            desc = (field.description or "").replace("|", "\\|").replace("\n", " ")
+            rows.append(f"| `{'.'.join(path)}` | `{env}` | {tname.replace('|', ' or ')} | {dflt} | {desc} |")
+
+    walk(Settings, [])
+    return "\n".join(rows) + "\n"

@@ -1,0 +1,48 @@
+- id: JAVA-001
+  title: Null dereference risk
+  severity: high
+  category: bug
+  files: ["**/*.java", "**/*.kt"]
+  description: Optional.get() without isPresent, map.get() result used without null check, unboxing nullable wrappers.
+- id: JAVA-002
+  title: equals/hashCode or == on objects
+  severity: high
+  category: bug
+  files: ["**/*.java"]
+  description: Comparing Strings/boxed numbers with ==; overriding equals without hashCode.
+- id: JAVA-003
+  title: Transaction / Spring proxy pitfalls
+  severity: medium
+  category: bug
+  files: ["**/*.java", "**/*.kt"]
+  description: "@Transactional on private methods or self-invocation (bypasses proxy); checked exceptions not triggering rollback."
+- id: JAVA-004
+  title: Unsafe deserialization
+  severity: critical
+  category: security
+  files: ["**/*.java", "**/*.kt"]
+  description: ObjectInputStream on untrusted data, Jackson default typing / @JsonTypeInfo(use=CLASS), XStream without allow-list.
+- id: JAVA-005
+  title: XXE
+  severity: high
+  category: security
+  files: ["**/*.java", "**/*.kt"]
+  description: DocumentBuilderFactory/SAXParserFactory/XMLInputFactory without disabling external entities.
+- id: JAVA-006
+  title: Thread-unsafe shared formatter / collection
+  severity: medium
+  category: bug
+  files: ["**/*.java"]
+  description: static SimpleDateFormat, HashMap mutated from multiple threads, non-volatile double-checked locking.
+- id: JAVA-007
+  title: Blocking call in reactive/async path
+  severity: medium
+  category: performance
+  files: ["**/*.java", "**/*.kt"]
+  description: .block(), Thread.sleep, JDBC calls inside WebFlux/CompletableFuture chains on shared pools.
+- id: JAVA-008
+  title: Mass assignment via entity binding
+  severity: high
+  category: security
+  files: ["**/*.java", "**/*.kt"]
+  description: Binding request bodies directly to JPA entities allowing clients to set id/role/owner fields.

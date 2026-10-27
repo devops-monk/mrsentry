@@ -1,0 +1,71 @@
+from __future__ import annotations
+
+import hashlib
+import re
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+from ..config import Severity
+
+
+class Suggestion(BaseModel):
+    code: str = Field(..., description="Replacement code for lines start_line..end_line (exact, compilable).")
+    ready_for_replacement: bool = Field(
+        False, description="True only if `code` can directly replace the commented lines with no other edits.")
+
+
+class Finding(BaseModel):
+    file: str = Field(..., description="Path of the file in the NEW revision (or old path for deleted files).")
+    side: Literal["new", "old"] = Field("new", description="'new' for added/context lines, 'old' for removed.")
+    start_line: int = Field(..., description="First line (number from the annotated diff on `side`).")
+    end_line: int = Field(0, description="Last line of the range (0 or same as start_line for one line).")
+    severity: Severity = Field(..., description="critical|high|medium|low|info")
+    category: str = Field(..., description="bug|security|performance|reliability|maintainability|testing")
+    title: str = Field(..., description="One-line summary (<= 90 chars).")
+    body: str = Field(..., description="Why this is a problem and how to fix it. Concrete; markdown allowed.")
+    evidence: str = Field(..., description="Exact code copied from the line at start_line (used to verify).")
+    confidence: float = Field(0.8, ge=0, le=1, description="0-1. How sure you are this is a real issue.")
+    guideline_id: str = Field("", description="Id of the guideline this violates, if any.")
+    cwe: str = Field("", description="CWE id for security issues, e.g. CWE-89.")
+    suggestion: Suggestion | None = Field(None, description="Optional code fix.")
+    verified_by_tools: bool = Field(False, description="True if you used tools to confirm cross-file claims.")
+
+    @field_validator("severity", mode="before")
+    @classmethod
+    def _sev(cls, v: object) -> object:
+        return Severity.parse(v) if isinstance(v, str) else v
+
+    @field_validator("category", mode="before")
+    @classmethod
+    def _cat(cls, v: object) -> object:
+        return str(v).strip().lower() if v is not None else v
+
+    def fingerprint(self) -> str:
+        ev = re.sub(r"\s+", " ", self.evidence).strip().lower()
+        raw = f"{self.file}|{self.category}|{ev}|{self.guideline_id or self.title.lower()[:40]}"
+        return hashlib.sha1(raw.encode()).hexdigest()[:16]
+
+
+class ReviewOutput(BaseModel):
+    summary: str = Field("", description="2-4 sentence summary of what this change does and its risk.")
+    findings: list[Finding] = Field(default_factory=list, description="Issues found. Empty if none.")
+
+
+class CriticDecision(BaseModel):
+    index: int = Field(..., description="Index of the candidate finding.")
+    keep: bool = Field(..., description="Keep (true) or drop (false).")
+    reason: str = Field("", description="Short reason, required when dropping.")
+    severity: Severity | None = Field(None, description="Corrected severity, if it was wrong.")
+    duplicate_of: int | None = Field(None, description="Index of the finding this duplicates, if any.")
+
+    @field_validator("severity", mode="before")
+    @classmethod
+    def _sev(cls, v: object) -> object:
+        return Severity.parse(v) if isinstance(v, str) else v
+
+
+class CriticOutput(BaseModel):
+    decisions: list[CriticDecision] = Field(default_factory=list)
+    overall_summary: str = Field("", description="3-5 sentence summary of the whole MR for the overview note.")
+    verdict: Literal["approve", "comment", "request_changes"] = Field("comment")
