@@ -26,7 +26,7 @@ def test_node_lockfiles_transitive(kind, fn):
     g = fn(FX, FX / kind)
     assert chain(g, "minimist") == [["mkdirp", "minimist"]]
     assert g.find("minimist")[0].version == "0.0.8"
-    assert not g.find("minimist")[0] in g.direct
+    assert g.find("minimist")[0] not in g.direct
 
 
 @pytest.mark.parametrize("kind,fn", [("uv", adapters.uv_graph), ("poetry", adapters.poetry_graph)])
@@ -56,7 +56,8 @@ def test_maven_tree():
 def test_gradle_tree():
     g = adapters.parse_gradle_tree((FX / "gradle/deps.txt").read_text())
     assert g.find("org.springframework.boot:spring-boot-starter-web")[0].version == "3.1.0"
-    assert chain(g, "org.yaml:snakeyaml")[0][-2:] == ["org.springframework.boot:spring-boot-starter", "org.yaml:snakeyaml"]
+    assert chain(g, "org.yaml:snakeyaml")[0][-2:] == ["org.springframework.boot:spring-boot-starter",
+                                                      "org.yaml:snakeyaml"]
     assert g.find("io.netty:netty-codec-http")[0] in g.direct
     assert g.find("com.google.guava:guava")
 
@@ -72,7 +73,8 @@ def test_discover_and_map(tmp_path):
           vuln("openssl", "3.0.2", "3.0.7", "os")]
     m = map_vulnerabilities(vs, graphs, allow_major=False)
     by = {x.package: x for x in m.mappings}
-    assert by["minimist"].target_version == "0.2.1" and by["minimist"].path_strings() == ["mkdirp 0.5.1 → minimist 0.0.8"]
+    assert by["minimist"].target_version == "0.2.1"
+    assert by["minimist"].path_strings() == ["mkdirp 0.5.1 → minimist 0.0.8"]
     assert by["urllib3"].target_version is None and "major" in by["urllib3"].note
     assert [u.package for u in m.unmapped] == ["left-pad"]
     assert len(m.os_packages) == 1

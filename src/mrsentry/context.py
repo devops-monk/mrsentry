@@ -72,7 +72,10 @@ def open_or_clone(s: Settings, project: dict, *, repo_path: str | None, ref: str
     candidate = repo_path or (os.environ.get("CI_PROJECT_DIR") if
                               str(os.environ.get("CI_PROJECT_ID", "")) == str(project.get("id")) else None)
     if candidate and (Path(candidate) / ".git").exists():
-        return Repo.open(candidate, **kw), False
+        repo = Repo.open(candidate, **kw)
+        if project.get("http_url_to_repo"):
+            repo.use_clean_remote(project["http_url_to_repo"])
+        return repo, False
     url = project.get("http_url_to_repo")
     if not url:
         raise GitError("project has no http_url_to_repo")

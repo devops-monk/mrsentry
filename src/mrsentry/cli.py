@@ -194,6 +194,121 @@ def doctor(config: str | None = ConfigOpt, offline: bool = typer.Option(False, h
     _run(go)
 
 
+ImageOpt = typer.Option(None, "--image", "-i", help="ECR image: repo[:tag|@digest] or full ECR URI (env: "
+                        "MRSENTRY_ECR__IMAGE). Without tag, ecr.tag_strategy picks one.")
+RegionOpt = typer.Option(None, "--region", help="AWS region (default chain otherwise).")
+MinSevOpt = typer.Option(None, "--min-severity", help="Lowest vulnerability severity to act on (default high).")
+OnStaleOpt = typer.Option(None, "--on-stale", help="rescan|local|warn|fail when ECR findings are stale.")
+MaxAgeOpt = typer.Option(None, "--freshness-max-age", help="e.g. 24h, 3d.")
+
+
+def _ecr_extra(image, region, min_severity, on_stale, max_age) -> dict:
+    return {"ecr.image": image, "ecr.region": region, "ecr.min_severity": min_severity, "ecr.on_stale": on_stale,
+            "ecr.freshness_max_age": max_age}
+
+
+@app.command()
+def scan(config: str | None = ConfigOpt, image: str | None = ImageOpt, region: str | None = RegionOpt,
+         min_severity: str | None = MinSevOpt, on_stale: str | None = OnStaleOpt,
+         freshness_max_age: str | None = MaxAgeOpt, repo_path: str | None = RepoPathOpt,
+         output_dir: str | None = OutDirOpt, fail_on: str | None = FailOnOpt, verbose: bool = VerboseOpt) -> None:
+    """Pull High/Critical ECR findings (scan-mode aware) and map them to code dependencies."""
+    def go() -> int:
+        s = _settings(config, _overrides(out_dir=output_dir, fail_on=fail_on,
+                                         extra=_ecr_extra(image, region, min_severity, on_stale, freshness_max_age)),
+                      verbose)
+        from .flows import scan_flow
+
+        res = scan_flow(s, repo_path=repo_path or ".")
+        typer.echo(res.scan.to_markdown())
+        return _print_flow(res)
+    _run(go)
+
+
+@app.command()
+def fix(config: str | None = ConfigOpt, image: str | None = ImageOpt,
+        mode: str | None = typer.Option(None, "--mode", help="new-mr | existing-mr (default fix.mode)."),
+        mr_url: str | None = MrUrlOpt, project: str | None = ProjectOpt, mr: int | None = MrOpt,
+        gitlab_url: str | None = GitlabUrlOpt, target_branch: str | None = typer.Option(None, "--target-branch"),
+        region: str | None = RegionOpt, min_severity: str | None = MinSevOpt, on_stale: str | None = OnStaleOpt,
+        allow_major: bool | None = typer.Option(None, "--allow-major/--no-allow-major"),
+        llm_repair: bool | None = typer.Option(None, "--llm-repair/--no-llm-repair"),
+        draft: bool | None = typer.Option(None, "--draft/--no-draft"),
+        repo_path: str | None = RepoPathOpt, dry_run: bool | None = DryRunOpt, output_dir: str | None = OutDirOpt,
+        model: str | None = ModelOpt, verbose: bool = VerboseOpt) -> None:
+    """Fix vulnerable dependencies: open a new MR or push into an existing MR."""
+    def go() -> int:
+        extra = {**_ecr_extra(image, region, min_severity, on_stale, None), "fix.mode": mode,
+                 "fix.target_branch": target_branch, "fix.allow_major_upgrades": allow_major,
+                 "fix.allow_llm_repair": llm_repair, "fix.draft_mr": draft}
+        s = _settings(config, _overrides(mr_url=mr_url, project=project, mr=mr, gitlab_url=gitlab_url,
+                                         dry_run=dry_run, out_dir=output_dir, extra=extra), verbose, model)
+        from .flows import fix_flow
+
+        return _print_flow(fix_flow(s, repo_path=repo_path))
+    _run(go)
+
+
+@run_app.command("mr")
+def run_mr(config: str | None = ConfigOpt, image: str | None = ImageOpt, mr_url: str | None = MrUrlOpt,
+           project: str | None = ProjectOpt, mr: int | None = MrOpt, gitlab_url: str | None = GitlabUrlOpt,
+           repo_path: str | None = RepoPathOpt, dry_run: bool | None = DryRunOpt, output_dir: str | None = OutDirOpt,
+           fail_on: str | None = FailOnOpt, model: str | None = ModelOpt,
+           fix_when: str = typer.Option("on_success", "--fix-when", envvar="MRSENTRY_FIX_WHEN",
+                                        help="on_success | manual: how the generated child fix job runs."),
+           child_image: str = typer.Option("", "--child-image", envvar="MRSENTRY_IMAGE",
+                                           help="Docker image for the generated fix job."),
+           verbose: bool = VerboseOpt) -> None:
+    """MR pipeline: AI review + ECR scan, overview note, and a generated child pipeline for the fix job."""
+    def go() -> int:
+        s = _settings(config, _overrides(mr_url=mr_url, project=project, mr=mr, gitlab_url=gitlab_url,
+                                         dry_run=dry_run, out_dir=output_dir, fail_on=fail_on,
+                                         extra={"ecr.image": image}), verbose, model)
+        from .flows import run_mr_flow
+
+        return _print_flow(run_mr_flow(s, repo_path=repo_path, child_image=child_image, fix_when=fix_when))
+    _run(go)
+
+
+@run_app.command("scheduled")
+def run_scheduled(config: str | None = ConfigOpt, image: str | None = ImageOpt, project: str | None = ProjectOpt,
+                  gitlab_url: str | None = GitlabUrlOpt, target_branch: str | None = typer.Option(None,
+                                                                                                 "--target-branch"),
+                  repo_path: str | None = RepoPathOpt, dry_run: bool | None = DryRunOpt,
+                  output_dir: str | None = OutDirOpt, model: str | None = ModelOpt,
+                  verbose: bool = VerboseOpt) -> None:
+    """Scheduled pipeline: scan the latest image and open (or refresh) a fix MR. No code review."""
+    def go() -> int:
+        s = _settings(config, _overrides(project=project, gitlab_url=gitlab_url, dry_run=dry_run, out_dir=output_dir,
+                                         extra={"ecr.image": image, "fix.target_branch": target_branch}),
+                      verbose, model)
+        from .flows import run_scheduled_flow
+
+        return _print_flow(run_scheduled_flow(s, repo_path=repo_path))
+    _run(go)
+
+
+@ecr_app.command("status")
+def ecr_status(config: str | None = ConfigOpt, image: str | None = ImageOpt, region: str | None = RegionOpt,
+               verbose: bool = VerboseOpt) -> None:
+    """Show the effective ECR scan configuration (basic/enhanced, on-push/continuous) and finding freshness."""
+    def go() -> int:
+        s = _settings(config, _overrides(extra=_ecr_extra(image, region, None, "warn", None)), verbose)
+        from .flows import ecr_scanner
+
+        sc = ecr_scanner(s)
+        r = sc.scan(s.ecr.image)
+        typer.echo(f"image:       {r.repository}:{r.tag} ({r.digest})")
+        typer.echo(f"scanning:    {r.profile.describe()}  [source: {r.profile.source}]")
+        typer.echo(f"status:      {r.status}")
+        typer.echo(f"last scan:   {r.scan_completed_at}")
+        typer.echo(f"vuln db:     {r.db_updated_at}")
+        typer.echo(f"freshness:   {'STALE - ' + r.stale_reason if r.stale else 'fresh'}")
+        typer.echo(f"findings:    {r.counts()} (>= {s.ecr.min_severity.value})")
+        return 0
+    _run(go)
+
+
 # ---- config -------------------------------------------------------------------------------------------------
 @config_app.command("show")
 def config_show(config: str | None = ConfigOpt, repo_dir: str | None = typer.Option(None, "--repo-dir"),

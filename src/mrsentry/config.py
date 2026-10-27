@@ -201,9 +201,11 @@ class FixConfig(_Model):
         default_factory=lambda: ["mvn", "./mvnw", "gradle", "./gradlew", "npm", "npx", "pnpm", "yarn", "node",
                                  "python", "python3", "pip", "poetry", "uv", "pytest", "tsc", "java", "javac"],
         description="Executables the repair agent may run.")
+    build_env_passthrough: list[str] = Field(
+        default_factory=list, description="Env var names passed to build tools despite secret scrubbing (e.g. "
+        "NEXUS_USER, NEXUS_PASSWORD, NPM_TOKEN used by settings.xml/.npmrc). GitLab/AWS/LLM creds never pass.")
     draft_mr: bool = Field(False, description="Open fix MRs as Draft.")
     labels: list[str] = Field(default_factory=lambda: ["security", "mrsentry"], description="Labels on fix MRs.")
-    assign_to_author: bool = Field(True, description="Assign fix MRs to the original MR author (existing-mr mode).")
     commit_author_name: str = Field("mrsentry-bot", description="Git author name for fix commits.")
     commit_author_email: str = Field("mrsentry-bot@noreply.local", description="Git author email.")
     registry_mirrors: dict[str, str] = Field(default_factory=dict, description="Registry base URLs per ecosystem "

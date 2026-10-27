@@ -46,6 +46,7 @@ class Repo:
     token: str = ""
     ssl_verify: bool = True
     ca_bundle: str = ""
+    remote: str = "origin"
 
     def _env(self) -> dict[str, str]:
         env = dict(os.environ)
@@ -118,8 +119,8 @@ class Repo:
             refspecs.append(f"refs/merge-requests/{mr_iid}/head")
         # Unshallow enough history to compute merge-base diffs.
         if (self.path / ".git" / "shallow").exists():
-            self.git("fetch", "-q", "--unshallow", "origin", check=False)
-        self.git("fetch", "-q", "--filter=blob:none", "origin", *refspecs, check=False)
+            self.git("fetch", "-q", "--unshallow", self.remote, check=False)
+        self.git("fetch", "-q", "--filter=blob:none", self.remote, *refspecs, check=False)
         still = [s for s in shas if s and not self.has_commit(s)]
         if still:
             raise GitError(f"commits not reachable after fetch: {', '.join(s[:10] for s in still)}")
@@ -171,10 +172,28 @@ class Repo:
         return self.head_sha()
 
     def push(self, refspec: str, *, force: bool = False) -> None:
-        args = ["push", "-q", "origin", refspec]
+        args = ["push", "-q", self.remote, refspec]
         if force:
             args.insert(2, "--force-with-lease")
         self.git(*args, timeout=900)
+
+    def use_clean_remote(self, url: str, name: str = "mrsentry") -> None:
+        """Add a credential-free remote (CI checkouts embed the job token in `origin`, which cannot push)."""
+        clean = strip_credentials(url)
+        existing = self.git("remote", check=False).split()
+        if name in existing:
+            self.git("remote", "set-url", name, clean)
+        else:
+            self.git("remote", "add", name, clean)
+        self.remote = name
+
+    def checkout_branch_head(self, branch: str, work_branch: str = "mrsentry-work") -> str:
+        self.git("fetch", "-q", self.remote, f"+refs/heads/{branch}:refs/remotes/{self.remote}/{branch}")
+        self.git("checkout", "-q", "-B", work_branch, f"{self.remote}/{branch}")
+        return self.head_sha()
+
+    def is_clean(self) -> bool:
+        return not self.git("status", "--porcelain").strip()
 
     def changed_files(self) -> list[str]:
         out = self.git("status", "--porcelain", "-uall")

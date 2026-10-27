@@ -35,9 +35,16 @@ class ToolError(Exception):
     pass
 
 
+HARD_DENY = re.compile(r"^(MRSENTRY_GITLAB_TOKEN|GITLAB_TOKEN|CI_JOB_TOKEN|CI_JOB_JWT.*|AWS_SECRET_ACCESS_KEY|"
+                       r"AWS_SESSION_TOKEN|AWS_ACCESS_KEY_ID|AWS_WEB_IDENTITY_TOKEN_FILE|.*_ID_TOKEN)$")
+
+
 def scrubbed_env(extra_keep: set[str] | None = None) -> dict[str, str]:
+    """Environment for subprocesses running repo-controlled code: secrets removed (passthrough can't override
+    the hard-deny list of GitLab/AWS credentials)."""
     keep = SAFE_ENV_KEEP | (extra_keep or set())
-    env = {k: v for k, v in os.environ.items() if k in keep or not SENSITIVE_ENV.search(k)}
+    env = {k: v for k, v in os.environ.items()
+           if not HARD_DENY.match(k) and (k in keep or not SENSITIVE_ENV.search(k))}
     env = {k: v for k, v in env.items() if not k.startswith("GIT_CONFIG_")}
     return env
 

@@ -31,7 +31,7 @@ def discover(root: Path, *, env_keep: set[str] | None = None, run_build_tools: b
             continue
         fs = set(files)
 
-        def attempt(fn, *args) -> None:
+        def attempt(fn, *args, d: Path = d) -> None:
             try:
                 res = fn(root, d, *args)
                 graphs.extend(res if isinstance(res, list) else [res])

@@ -115,3 +115,194 @@ def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any =
             repo.cleanup()
         gl.close()
 
+
+
+# ================================================================================================ scan / fix
+def ecr_scanner(s: Settings):
+    from .ecr import ECRScanner
+
+    return ECRScanner(s.ecr)
+
+
+def scan_and_map(s: Settings, repo_root: Path | None, image: str | None = None):
+    """Run the ECR scan and (if a repo is available) map findings to code dependencies."""
+    from .deps import discover, map_vulnerabilities
+
+    scan = ecr_scanner(s).scan(image or s.ecr.image)
+    if repo_root is not None:
+        graphs, notes = discover(repo_root, env_keep=set(s.fix.build_env_passthrough))
+        scan.mapping = map_vulnerabilities(scan.vulnerabilities, graphs, allow_major=s.fix.allow_major_upgrades)
+        scan.mapping.notes += notes
+    return scan
+
+
+def scan_flow(s: Settings, *, repo_path: str | None = None, image: str | None = None) -> FlowResult:
+    """Standalone scan: report only (optionally against a local checkout for dependency mapping)."""
+    res = FlowResult()
+    root = Path(repo_path).resolve() if repo_path else None
+    scan = scan_and_map(s, root, image)
+    res.scan = scan
+    md = scan.to_markdown()
+    res.artifacts = write_artifacts(s.output.dir, s.output.formats, scan=scan.to_json(), overview_md=md,
+                                    dotenv=scan.dotenv())
+    if _fails(scan.max_severity(), s.output.fail_on):
+        res.exit_code = 1
+    return res
+
+
+def fix_flow(s: Settings, *, mode: str | None = None, repo_path: str | None = None,
+             image: str | None = None) -> FlowResult:
+    from .fix import run_fix
+    from .fix.deliver import deliver_existing_mr, deliver_new_mr
+
+    mode = mode or s.fix.mode
+    res = FlowResult()
+    gl = gitlab_client(s)
+    project = gl.project(require_project(s))
+    ctx = None
+    if mode == "existing-mr":
+        iid = require_mr(s)
+        ctx = load_mr(gl, project["id"], iid)
+        if ctx.mr.get("state") != "opened":
+            res.messages.append(f"MR !{iid} is {ctx.mr.get('state')}; nothing to do")
+            return res
+        repo, temp = open_or_clone(s, project, repo_path=repo_path, mr_iid=iid)
+    else:
+        repo, temp = open_or_clone(s, project, repo_path=repo_path, ref=s.fix.target_branch or None)
+    try:
+        if mode == "existing-mr":
+            assert ctx is not None
+            repo.checkout_mr_head(ctx.head_sha, ctx.mr["iid"])
+            expected_head = ctx.head_sha
+        else:
+            base = s.fix.target_branch or project.get("default_branch") or "main"
+            repo.checkout_branch_head(base)
+            expected_head = repo.head_sha()
+        if not repo.is_clean():
+            from .errors import GitError
+
+            raise GitError("working tree is not clean; refusing to build a fix on top of local changes")
+        scan = scan_and_map(s, repo.path, image)
+        res.scan = scan
+        if mode == "existing-mr" and head_is_bot_fix(repo):
+            from .fix import fix_fingerprint
+
+            fp = fix_fingerprint(scan.mapping.fixable()) if scan.mapping else ""
+            if fp and f"Mrsentry-Fix: {fp}" in repo.last_commit_message():
+                res.messages.append("head commit is already the mrsentry fix for this vulnerability set; skipping")
+                return res
+        llm = make_llm(s) if s.fix.allow_llm_repair else None
+        fix = run_fix(repo.path, scan, s, llm)
+        res.fix = fix
+        if fix.nothing_to_do:
+            res.messages.append("no automatically fixable vulnerabilities")
+        elif mode == "existing-mr":
+            assert ctx is not None
+            fix.delivered = deliver_existing_mr(gl, project, ctx.mr, repo, fix, scan, s, expected_head=expected_head)
+        else:
+            fix.delivered = deliver_new_mr(gl, project, repo, fix, scan, s)
+        res.artifacts = write_artifacts(
+            s.output.dir, s.output.formats, scan=scan.to_json(), overview_md=scan.to_markdown(),
+            dotenv={**scan.dotenv(), "MRSENTRY_FIX_DELIVERED": fix.delivered or "",
+                    "MRSENTRY_FIX_VERIFIED": str(bool(fix.verify and fix.verify.ok)).lower()},
+            extra={"fix": _fix_json(fix)})
+        if fix.verify is not None and not fix.verify.ok and not fix.nothing_to_do:
+            res.messages.append("fix delivered but verification failed (MR marked needs-human)")
+        return res
+    finally:
+        if temp:
+            repo.cleanup()
+        gl.close()
+
+
+def _fix_json(fix) -> dict:
+    return {"fingerprint": fix.fingerprint, "mode": fix.mode, "delivered": fix.delivered, "commit": fix.commit_sha,
+            "changes": [vars(c) for c in fix.changes], "changed_files": fix.changed_files, "skipped": fix.skipped,
+            "verified": bool(fix.verify and fix.verify.ok), "repaired": fix.repaired,
+            "remaining": fix.verify.remaining if fix.verify else [],
+            "verify_failures": [c for c, _, _ in fix.verify.command_failures] if fix.verify else []}
+
+
+# ================================================================================================ orchestration
+CHILD_FIX = """# generated by mrsentry
+mrsentry:fix:
+  image: {image}
+  stage: test
+  variables:
+    GIT_DEPTH: "0"
+    MRSENTRY_GITLAB__PROJECT: "{project}"
+    MRSENTRY_GITLAB__MR_IID: "{iid}"
+  script:
+    - mrsentry fix --mode existing-mr --image "{digest_uri}"
+  artifacts:
+    when: always
+    paths: [mrsentry-out/]
+    reports:
+      dotenv: mrsentry-out/mrsentry.env
+{when}"""
+CHILD_NOOP = """# generated by mrsentry: nothing to fix
+mrsentry:no-fix-needed:
+  image: {image}
+  stage: test
+  variables:
+    GIT_STRATEGY: none
+  script:
+    - echo "{reason}"
+"""
+
+
+def child_pipeline_yaml(scan, *, head_is_fix: bool, fix_enabled: bool, image: str, when: str,
+                        project: str | int = "", iid: int = 0) -> str:
+    fixable = scan is not None and scan.fixable_count() > 0
+    if not fixable or head_is_fix or not fix_enabled:
+        reason = ("head commit is an mrsentry fix" if head_is_fix else
+                  "fix disabled" if not fix_enabled else "no fixable High/Critical vulnerabilities")
+        return CHILD_NOOP.format(image=image, reason=reason)
+    w = "  when: manual\n  allow_failure: true\n" if when == "manual" else ""
+    return CHILD_FIX.format(image=image, digest_uri=scan.image_uri, when=w, project=project, iid=iid)
+
+
+def run_mr_flow(s: Settings, *, repo_path: str | None = None, image: str | None = None,
+                child_image: str = "", fix_when: str = "on_success") -> FlowResult:
+    """MR pipeline: (optional) ECR scan + mapping against the MR head, AI review, overview, child fix pipeline."""
+    import os
+
+    image = image or s.ecr.image
+    scan = None
+    repo_dir = repo_path
+    head_fix = False
+    temp_repo = None
+    if image and s.ecr.enabled:
+        gl = gitlab_client(s)
+        try:
+            project = gl.project(require_project(s))
+            ctx = load_mr(gl, project["id"], require_mr(s))
+            repo, temp = open_or_clone(s, project, repo_path=repo_path, mr_iid=ctx.mr["iid"])
+            repo.checkout_mr_head(ctx.head_sha, ctx.mr["iid"])
+            head_fix = head_is_bot_fix(repo)
+            scan = scan_and_map(s, repo.path, image)
+            repo_dir = str(repo.path)
+            temp_repo = repo if temp else None
+        finally:
+            gl.close()
+    try:
+        res = review_flow(s, repo_path=repo_dir, scan_result=scan)
+    finally:
+        if temp_repo is not None:
+            temp_repo.cleanup()
+    res.scan = scan
+    child = child_pipeline_yaml(scan, head_is_fix=head_fix, fix_enabled=s.fix.enabled,
+                                image=child_image or os.environ.get("MRSENTRY_IMAGE", "mrsentry:full"),
+                                when=fix_when, project=s.gitlab.project, iid=s.gitlab.mr_iid)
+    out = Path(s.output.dir)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "fix-pipeline.yml").write_text(child)
+    res.artifacts.append(out / "fix-pipeline.yml")
+    if scan is not None and _fails(scan.max_severity(), s.output.fail_on):
+        res.exit_code = 1
+    return res
+
+
+def run_scheduled_flow(s: Settings, *, repo_path: str | None = None, image: str | None = None) -> FlowResult:
+    """Scheduled pipeline: no review; scan the latest image and open/refresh a fix MR."""
+    return fix_flow(s, mode="new-mr", repo_path=repo_path, image=image)
