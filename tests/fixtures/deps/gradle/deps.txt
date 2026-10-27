@@ -1,0 +1,16 @@
+
+------------------------------------------------------------
+Root project 'billing'
+------------------------------------------------------------
+
+runtimeClasspath - Runtime classpath of source set 'main'.
++--- org.springframework.boot:spring-boot-starter-web -> 3.1.0
+|    +--- org.springframework.boot:spring-boot-starter:3.1.0
+|    |    \--- org.yaml:snakeyaml:1.33
+|    \--- io.netty:netty-codec-http:4.1.90.Final
+|         \--- io.netty:netty-common:4.1.90.Final
++--- project :common
+|    \--- com.google.guava:guava:31.1-jre
+\--- io.netty:netty-codec-http:4.1.90.Final (*)
+
+(*) - Indicates repeated occurrences of a transitive dependency subtree.
