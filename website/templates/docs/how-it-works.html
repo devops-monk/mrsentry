@@ -1,41 +1,121 @@
 {% extends "doc.html" %}
+{% from "icons.html" import icon, step %}
 {% block title %}How it works · mrsentry{% endblock %}
 {% block description %}The mrsentry review pipeline and vulnerability fix pipeline, step by step.{% endblock %}
+{% block main_class %}wide{% endblock %}
 {% block content %}
 <h1>How it works</h1>
-<p class="lead">mrsentry runs as a CI job. In an MR pipeline it reviews the change and scans the image, then hands any fix to a child pipeline. In a scheduled pipeline it skips the review and opens a fix MR.</p>
+<p class="lead">mrsentry runs as a job in your GitLab pipelines. Merge request pipelines review the change and fix it. Scheduled pipelines just fix.</p>
 
-<figure class="diagram">{% include "diagrams/pipelines.svg" %}</figure>
+<div class="pair">
+  <a class="pipe-card" href="#mr">
+    <span class="kick">Every merge request</span>
+    <h3>Review, scan and fix inside the MR</h3>
+    <p>Inline comments and one overview note. If the image has fixable CVEs, a follow-up job pushes the fix into the same MR.</p>
+    <span class="eyebrow-chip">mrsentry run mr</span>
+    <div class="mini-steps"><span>Load</span><span>Checkout</span><span>Scan</span><span>Review</span><span>Publish</span><span>Fix</span></div>
+  </a>
+  <a class="pipe-card sched" href="#scheduled">
+    <span class="kick">On a schedule</span>
+    <h3>Open one fix MR from the latest scan</h3>
+    <p>No code review. Scans the newest image, fixes what it can and keeps a single, up-to-date fix MR open.</p>
+    <span class="eyebrow-chip">mrsentry run scheduled</span>
+    <div class="mini-steps"><span>Clone</span><span>Scan</span><span>Fix</span><span>Verify</span><span>Fix MR</span></div>
+  </a>
+</div>
 
-<h2 id="mr">Merge request pipeline: <code>mrsentry run mr</code></h2>
-<ol class="steps">
-  <li><b>Load the MR</b>
-    <p>It reads the MR metadata and the latest <b>diff version</b>, which gives the base, start and head commits that GitLab uses to position comments. It reads every page of diffs. Files GitLab marks as too large are diffed locally, so nothing is silently skipped. If a push has just landed, it waits for GitLab to compute the matching diff version.</p></li>
-  <li><b>Check out the exact head</b>
-    <p>In CI it reuses <code>$CI_PROJECT_DIR</code>. Otherwise it clones the repository. The token goes in an HTTP header through git's environment, never in the URL. It fetches <code>refs/merge-requests/&lt;iid&gt;/head</code> and confirms <code>HEAD</code> is the reviewed commit.</p></li>
-  <li><b>Scan the image (optional)</b>
-    <p>With an ECR image configured, it reads the repository's effective scan profile, fetches High/Critical findings, checks how fresh they are, and maps each CVE to a dependency path. See <a href="ecr.html">ECR scanning</a>.</p></li>
-  <li><b>Review</b>
-    <p>Risky files go first: auth, crypto, SQL, payments, I/O. Work is split into units that fit the token budget, and each unit gets its context. The model reviews with read-only repository tools. Its findings are checked against the real code, and a critic pass removes noise. See <a href="review.html">AI code review</a>.</p></li>
-  <li><b>Publish</b>
-    <p>Findings are posted as draft notes and published in one batch, so watchers get a single notification. A comment whose line position is rejected falls back to a file-level comment, then to the overview. Threads whose issue is fixed are resolved. One overview note is created or updated in place. The head commit is checked again before posting, and if someone pushed meanwhile it exits with code 2 rather than commenting on stale lines.</p></li>
-  <li><b>Hand off the fix</b>
-    <p>It writes <code>mrsentry-out/fix-pipeline.yml</code>. If something is fixable, that file contains a <code>mrsentry:fix</code> job; otherwise it holds a no-op job. The template's trigger job starts it as a <b>child pipeline</b>.</p></li>
+<h2 id="mr" class="plain">Merge request pipeline</h2>
+<p class="section-intro">Runs on every push to a merge request. It takes about one to two minutes for a typical change.</p>
+<ol class="flow">
+  {% call step(1, "merge", "i-blue", "Load the merge request", "Reads the MR and its latest diff version, so every comment lands on the right line.", "GitLab API") %}
+    <ul>
+      <li>The diff version supplies the base, start and head commits GitLab uses to position comments.</li>
+      <li>Every page of diffs is read. Files GitLab truncates as too large are diffed locally instead.</li>
+      <li>If a push has just landed, it waits for GitLab to finish computing the new diff.</li>
+    </ul>
+  {% endcall %}
+  {% call step(2, "download", "i-teal", "Check out the exact commit", "Works from the full repository at the MR head, not just the diff.") %}
+    <ul>
+      <li>In CI it reuses the job's checkout (<code>$CI_PROJECT_DIR</code>). Elsewhere it clones.</li>
+      <li>The token goes in an HTTP header, never in the URL or logs.</li>
+      <li>It confirms <code>HEAD</code> is the commit being reviewed.</li>
+    </ul>
+  {% endcall %}
+  {% call step(3, "shield", "i-orange", "Scan the container image", "Pulls High/Critical CVEs from ECR and traces each one to the dependency that brings it in.", "optional", true) %}
+    <p>It reads how the repository is scanned (basic or enhanced, on push or continuous) and checks whether the results are fresh enough to trust. <a href="ecr.html">ECR scanning</a> has the details.</p>
+  {% endcall %}
+  {% call step(4, "sparkle", "i-purple", "Review the change", "Reviews risky files first, checks claims with repository tools, and drops anything it can't back with evidence.", "AI") %}
+    <ul>
+      <li>Auth, crypto, SQL, payment and I/O code goes first, then the largest changes.</li>
+      <li>The model can read files, grep and look up symbols, all read-only.</li>
+      <li>Each finding must quote the real line. A critic pass removes noise and duplicates.</li>
+    </ul>
+    <p><a href="review.html">AI code review</a> covers every step.</p>
+  {% endcall %}
+  {% call step(5, "chat", "i-green", "Publish to the MR", "Inline threads plus one overview note, posted in a single batch so watchers get one notification.") %}
+    <ul>
+      <li>A comment GitLab can't place inline falls back to a file comment, then to the overview.</li>
+      <li>Threads whose issue is gone are resolved. The overview is edited in place, never reposted.</li>
+      <li>If someone pushed during the run, it stops (exit code 2) instead of commenting on old lines.</li>
+    </ul>
+  {% endcall %}
+  {% call step(6, "split", "i-pink", "Hand off the fix", "If something is fixable, it starts a child pipeline that pushes the fix into this MR.") %}
+    <p>It writes <code>mrsentry-out/fix-pipeline.yml</code>. That file holds either a <code>mrsentry:fix</code> job or a no-op job that states why nothing is needed.</p>
+  {% endcall %}
 </ol>
 
-<div class="callout"><p><b>Why a child pipeline?</b> GitLab evaluates <code>rules:</code> when the pipeline is created, so a later job can't be switched on by an earlier job's result. A dynamic child pipeline is the supported way to add the fix job only when it's needed. It reuses the parent's scan report through <code>--scan-report</code>, so the child job needs no AWS credentials.</p></div>
+<div class="feature-card">
+  <h3>Why a child pipeline?</h3>
+  <p>GitLab decides which jobs exist when a pipeline starts, so an earlier job can't switch a later one on. mrsentry writes the fix job into a generated child pipeline only when there is something to fix. The child reuses the parent's scan report, so it needs no AWS credentials.</p>
+  <div class="lane">
+    <div class="node"><b>mrsentry:review</b><small>Reviews, scans and decides whether a fix is needed.</small></div>
+    <div class="arrow">→</div>
+    <div class="node"><b><code>fix-pipeline.yml</code></b><small>Contains the fix job, or a no-op that explains why not.</small></div>
+    <div class="arrow">→</div>
+    <div class="node accent"><b>child: mrsentry:fix</b><small>Pushes one verified commit into the MR.</small></div>
+  </div>
+</div>
 
-<h2 id="scheduled">Scheduled pipeline: <code>mrsentry run scheduled</code></h2>
-<ol class="steps">
-  <li><b>Clone the default branch</b><p>Or the branch set in <code>fix.target_branch</code> / <code>--target-branch</code>.</p></li>
-  <li><b>Scan the latest image</b><p>With no tag given, <code>ecr.tag_strategy</code> picks one: the most recently pushed image (default) or the highest semver tag, optionally filtered by <code>ecr.tag_filter</code>.</p></li>
-  <li><b>Map, fix, verify</b><p>Same engine as the MR fix. See <a href="fixing.html">Vulnerability fixing</a>.</p></li>
-  <li><b>Open or refresh one MR</b><p>The branch is <code>mrsentry/vuln-fix/&lt;image&gt;-&lt;fingerprint of the CVE set&gt;</code>. If an open MR for the same set already exists, it's updated. Older bot MRs for the same image are closed as superseded.</p></li>
+<figure>
+  <div class="window"><img src="../static/img/pipeline.png" width="1280" height="520" alt="Merge request pipeline with mrsentry:review and a generated child pipeline running mrsentry:fix" loading="lazy"></div>
+  <figcaption>What it looks like in GitLab: the review job, then the generated child pipeline.</figcaption>
+</figure>
+
+<h2 id="scheduled" class="plain">Scheduled pipeline</h2>
+<p class="section-intro">Runs nightly, or whenever you schedule it. No review, just one fix MR that stays up to date.</p>
+<ol class="flow warm">
+  {% call step(1, "branch", "i-gray", "Clone the target branch", "Starts from your default branch, or the one you choose.") %}
+    <p>Set it with <code>fix.target_branch</code> or <code>--target-branch</code>.</p>
+  {% endcall %}
+  {% call step(2, "box", "i-orange", "Scan the latest image", "Without a tag, it picks the newest image for you.") %}
+    <p><code>ecr.tag_strategy</code> picks the most recently pushed image (default) or the highest semver tag. <code>ecr.tag_filter</code> limits the candidates.</p>
+  {% endcall %}
+  {% call step(3, "wrench", "i-pink", "Fix and verify", "Upgrades the dependencies, regenerates lockfiles and proves the vulnerable versions are gone.") %}
+    <p>This is the same engine as the MR fix, including your build and tests. See <a href="fixing.html">Vulnerability fixing</a>.</p>
+  {% endcall %}
+  {% call step(4, "merge", "i-green", "Open or refresh one MR", "One MR per set of CVEs. Re-runs update it, and a newer set closes the older MR.") %}
+    <p>The branch is <code>mrsentry/vuln-fix/&lt;image&gt;-&lt;fingerprint&gt;</code>, so the same set of CVEs always maps to the same branch and MR.</p>
+  {% endcall %}
 </ol>
 
-<h2 id="loop">The loop guard</h2>
-<p>Every fix commit carries a <code>Mrsentry-Fix: &lt;fingerprint&gt;</code> trailer. When the MR pipeline runs again on the bot's own commit, mrsentry detects the trailer and generates a no-op child pipeline. The fix job never triggers itself.</p>
-
-<h2 id="artifacts">What each run leaves behind</h2>
-<p>Every command writes artifacts to <code>mrsentry-out/</code>: the JSON report, the overview Markdown, GitLab Code Quality JSON, optionally SARIF, and a dotenv file for later jobs. See <a href="troubleshooting.html#outputs">Outputs</a>.</p>
+<h2 id="more" class="plain">Built in</h2>
+<div class="duo">
+  <div class="card-lg">
+    <div class="icon i-purple">{{ icon("loop") }}</div>
+    <h3>Loop guard</h3>
+    <p>Every fix commit carries a <code>Mrsentry-Fix</code> trailer. When the pipeline runs on the bot's own commit, mrsentry sees the trailer and skips the fix, so it never triggers itself.</p>
+  </div>
+  <div class="card-lg">
+    <div class="icon i-blue">{{ icon("folder") }}</div>
+    <h3>Artifacts for every run</h3>
+    <p>Written to <code>mrsentry-out/</code> for GitLab and for later jobs:</p>
+    <ul class="file-list">
+      <li><code>mrsentry-report.json</code><span>everything, machine-readable</span></li>
+      <li><code>gl-code-quality-report.json</code><span>MR widget</span></li>
+      <li><code>mrsentry.env</code><span>dotenv for later jobs</span></li>
+      <li><code>mrsentry-overview.md</code><span>the overview note</span></li>
+    </ul>
+    <p style="margin-top:12px"><a href="troubleshooting.html#outputs">All outputs ›</a></p>
+  </div>
+</div>
 {% endblock %}

@@ -12,7 +12,7 @@
       </ul>
     </details>
   </aside>
-  <main class="doc">
+  <main class="doc {% block main_class %}{% endblock %}">
     <div class="crumbs">Docs › {{ self.title() | replace(' · mrsentry', '') }}</div>
     {% block content %}{% endblock %}
     {% set ns = namespace(prev=none, next=none, found=false) %}

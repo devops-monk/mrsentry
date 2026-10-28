@@ -1,0 +1,36 @@
+{# Line icons (24px grid, 1.8 stroke) used by docs step cards. Usage: {% from "icons.html" import icon %}{{ icon("merge") }} #}
+{% macro icon(name) -%}
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{%- if name == "merge" %}<circle cx="7" cy="5" r="2.2"/><circle cx="7" cy="19" r="2.2"/><circle cx="17" cy="7" r="2.2"/><path d="M7 7.2v9.6M17 9.2c0 4.3-4.5 5.3-9.4 6.8"/>
+{%- elif name == "download" %}<path d="M12 3.5v11M7.5 10.5 12 15l4.5-4.5M4.5 17.5v1.5a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-1.5"/>
+{%- elif name == "shield" %}<path d="M12 3 5 5.8v5.4c0 4.6 3 8.2 7 9.8 4-1.6 7-5.2 7-9.8V5.8L12 3z"/><path d="M9 12l2.2 2.2L15.5 10"/>
+{%- elif name == "sparkle" %}<path d="M12 3.5l1.9 4.6 4.6 1.9-4.6 1.9L12 16.5l-1.9-4.6L5.5 10l4.6-1.9L12 3.5z"/><path d="M18.5 15.5l.8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8.8-1.9z"/>
+{%- elif name == "send" %}<path d="M20.5 3.5 10 14M20.5 3.5 14 20.5l-4-6.5-6.5-4 17-6.5z"/>
+{%- elif name == "split" %}<path d="M4 12h6l4-6h6M14 18h6M10 12l4 6"/><path d="M17.5 3.5 20 6l-2.5 2.5M17.5 15.5 20 18l-2.5 2.5"/>
+{%- elif name == "calendar" %}<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>
+{%- elif name == "box" %}<path d="M12 3 4 7v10l8 4 8-4V7l-8-4z"/><path d="M4 7l8 4 8-4M12 11v10"/>
+{%- elif name == "wrench" %}<path d="M14.5 6.5a4 4 0 0 0-5.3 5.3L4 17v3h3l5.2-5.2a4 4 0 0 0 5.3-5.3l-2.5 2.5-2.5-.5-.5-2.5 2.5-2.5z"/>
+{%- elif name == "loop" %}<path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 0 1-13.7 5.6L4 15.5M4 20v-4.5h4.5"/>
+{%- elif name == "folder" %}<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-10z"/>
+{%- elif name == "branch" %}<circle cx="6" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="12" r="2.2"/><path d="M6 7.2v9.6M8.2 5H12a4 4 0 0 1 4 4v.8"/>
+{%- elif name == "search" %}<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.3-4.3"/>
+{%- elif name == "check" %}<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.7 2.7L16 9.7"/>
+{%- elif name == "filter" %}<path d="M4 5h16l-6 7.5V19l-4 1.5v-8L4 5z"/>
+{%- elif name == "chat" %}<path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 17h-8l-4.5 3.5V17H5a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 5 5z"/>
+{%- elif name == "lock" %}<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>
+{%- elif name == "layers" %}<path d="M12 3.5 3.5 8 12 12.5 20.5 8 12 3.5z"/><path d="M3.5 12 12 16.5 20.5 12M3.5 16 12 20.5 20.5 16"/>
+{%- endif %}
+</svg>
+{%- endmacro %}
+
+{# One timeline step: icon tile, numbered title, one-line summary, optional detail block. #}
+{% macro step(n, ico, color, title, summary, tag="", opt=false) -%}
+<li>
+  <div class="flow-icon {{ color }}">{{ icon(ico) }}</div>
+  <div class="flow-body">
+    <h3><span class="step-no">{{ "%02d" | format(n) }}</span>{{ title }}{% if tag %}<span class="tag{% if opt %} opt{% endif %}">{{ tag }}</span>{% endif %}</h3>
+    <p>{{ summary }}</p>
+    {% if caller is defined %}<details><summary>Details</summary><div>{{ caller() }}</div></details>{% endif %}
+  </div>
+</li>
+{%- endmacro %}

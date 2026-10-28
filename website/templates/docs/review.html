@@ -1,11 +1,18 @@
 {% extends "doc.html" %}
+{% from "icons.html" import step %}
 {% block title %}AI code review · mrsentry{% endblock %}
 {% block description %}How mrsentry reviews merge requests: repository context, agent tools, evidence verification, critic pass, guidelines and re-runs.{% endblock %}
 {% block content %}
 <h1>AI code review</h1>
 <p class="lead">mrsentry is built to post fewer, better comments: each one is anchored to the right line, backed by evidence, and never repeated.</p>
 
-<figure class="diagram">{% include "diagrams/review-flow.svg" %}</figure>
+<ol class="flow">
+  {{ step(1, "layers", "i-blue", "Gather context", "Annotated diff, the enclosing code, imports, related symbols and your team's rules. No LLM call yet.") }}
+  {{ step(2, "sparkle", "i-purple", "Review with tools", "The model reads files, greps and looks up symbols to check its claims before answering.", "AI") }}
+  {{ step(3, "check", "i-green", "Verify the evidence", "Each finding must quote the real line it's about. If the quote doesn't match, the finding is dropped.") }}
+  {{ step(4, "filter", "i-orange", "Critic pass", "A second pass removes noise and duplicates, corrects severities and writes the verdict.", "AI") }}
+  {{ step(5, "chat", "i-teal", "Publish", "Inline threads on the exact lines, plus one overview note edited in place.") }}
+</ol>
 
 <figure>
   <div class="window"><img src="../static/img/mr-inline.png" width="1280" height="900" alt="Inline mrsentry comment with severity, guideline id, CWE, explanation and a suggested change" loading="lazy"></div>

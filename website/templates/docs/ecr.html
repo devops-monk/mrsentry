@@ -5,7 +5,23 @@
 <h1>ECR scanning</h1>
 <p class="lead">Teams configure Amazon ECR differently: basic or enhanced scanning, on push or continuous. mrsentry reads the <b>effective</b> configuration for each repository and decides how far to trust the findings.</p>
 
-<figure class="diagram">{% include "diagrams/ecr.svg" %}</figure>
+<div class="modes">
+  <div class="mode">
+    <h3><span class="dot" style="background:#30b0c7"></span>Enhanced · Continuous</h3>
+    <p>Amazon Inspector re-evaluates the image whenever a new CVE is published.</p>
+    <div class="verdict good"><small>Findings are</small>Always fresh</div>
+  </div>
+  <div class="mode">
+    <h3><span class="dot" style="background:#0a84ff"></span>Enhanced · On push</h3>
+    <p>Scanned once, when the image was pushed. ECR can't re-run the scan.</p>
+    <div class="verdict warn"><small>If older than freshness_max_age</small>Scan locally with Trivy / Grype</div>
+  </div>
+  <div class="mode">
+    <h3><span class="dot" style="background:#8e8e93"></span>Basic · On push / manual</h3>
+    <p>Mostly OS packages. Scanned on push or on demand.</p>
+    <div class="verdict warn"><small>If older than freshness_max_age</small>Re-scan in ECR, then local</div>
+  </div>
+</div>
 
 <h2 id="detection">How the scan profile is detected</h2>
 <ol>
