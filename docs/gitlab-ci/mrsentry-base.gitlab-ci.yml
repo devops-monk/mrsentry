@@ -1,0 +1,163 @@
+####################################################################################################
+# mrsentry: shared jobs for the java / python / nodejs variants in this folder.
+# Don't include this file directly: include the variant for your language (see README.md).
+#
+# Built on the platform library (pe/public/gitlab-ci-pipelines):
+#   - OIDC id_token + AWS profiles via .pe__common__aws_profile_setup (/common/_aws_profiles.yml)
+#   - role map from your tribe defaults (AWS_PROFILES_UNPROTECTED / AWS_PROFILES_PROTECTED)
+#   - pip / npm / gradle through CodeArtifact, the same way as the platform's language bases
+####################################################################################################
+
+include:
+  - project: 'pe/public/gitlab-ci-pipelines'
+    ref: v5.4.1
+    file: '/common/_aws_profiles.yml'
+
+variables:
+  # Where this file and mrsentry itself come from: the company mirror of github.com/devops-monk/mrsentry.
+  # Keep MRSENTRY_CI_REF equal to the `ref:` you include.
+  MRSENTRY_CI_PROJECT: ai-pioneers/aip-tech-experience/mrsentry
+  MRSENTRY_CI_REF: v0.1.0
+  MRSENTRY_SOURCE_REPO: "https://git.tech.theverygroup.com/ai-pioneers/aip-tech-experience/mrsentry.git"
+
+  # Review job image (review needs Python only). The fix image is set by each variant.
+  MRSENTRY_JOB_IMAGE: $GITLABCI_IMAGE_LATEST_PYTHON3_13
+
+  # GitLab token for comments and fix pushes: your project access token (api + write_repository, Developer).
+  MRSENTRY_GITLAB__TOKEN_ENV: GITLAB_PROJECT_TOKEN
+
+  # LLM: nothing to set when AZURE_OPENAI_API_ENDPOINT, AZURE_OPENAI_API_KEY and
+  # AZURE_OPENAI_API_DEPLOYMENT_NAME are CI/CD variables (optional: AZURE_OPENAI_API_VERSION).
+  # Any other LiteLLM model: MRSENTRY_MODEL, e.g. "litellm_proxy/<model>" or "bedrock/<model id>".
+  MRSENTRY_MODEL: ""
+
+  MRSENTRY_REVIEW__MIN_SEVERITY: "medium"       # critical | high | medium | low | info
+  MRSENTRY_REVIEW__MAX_INLINE_COMMENTS: "15"
+
+  # Vulnerability scan + fix (off until MRSENTRY_ECR_IMAGE is set).
+  MRSENTRY_AWS_PROFILE: ""                      # profile name from AWS_PROFILES_*, used for ECR (and Bedrock)
+  MRSENTRY_ECR_IMAGE: ""                        # e.g. 105579006850.dkr.ecr.eu-west-1.amazonaws.com/my-service
+  MRSENTRY_MR_FIX: "true"                       # "false": list fixes in the MR overview but don't push them
+  MRSENTRY_FIX_WHEN: "manual"                   # manual = a developer clicks to push the fix; or on_success
+
+  MRSENTRY_DISABLED: "false"                    # "true" turns every mrsentry job off
+  AWS_REGION: eu-west-1
+
+  # The MR fix runs in a generated child pipeline; it reuses .mrsentry_fix_base from the variant file.
+  MRSENTRY_CHILD_EXTENDS: .mrsentry_fix_base
+
+.mrsentry_install:
+  script:
+    - |
+      # Read the mirror with the job token, scoped to that one repository, never in a URL or the log.
+      git config --global "http.${MRSENTRY_SOURCE_REPO}.extraHeader" \
+        "Authorization: Basic $(printf 'gitlab-ci-token:%s' "$CI_JOB_TOKEN" | base64 | tr -d '\n')"
+      SPEC="mrsentry @ git+${MRSENTRY_SOURCE_REPO}@${MRSENTRY_CI_REF}"
+      if python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
+        python3 -m venv /tmp/mrsentry && /tmp/mrsentry/bin/pip install --quiet --disable-pip-version-check "$SPEC"
+      else
+        # No Python 3.11+ in this image (common in Java/Node images): uv provides a managed Python 3.12.
+        python3 -m pip install --quiet --user uv
+        export UV_INDEX_URL="${UV_INDEX_URL:-$(python3 -m pip config get global.index-url 2>/dev/null || true)}"
+        python3 -m uv venv --quiet --python 3.12 /tmp/mrsentry
+        VIRTUAL_ENV=/tmp/mrsentry python3 -m uv pip install --quiet "$SPEC"
+      fi
+      git config --global --unset-all "http.${MRSENTRY_SOURCE_REPO}.extraHeader"
+      export PATH="/tmp/mrsentry/bin:$PATH"
+      mrsentry version
+
+# Language setup for fix jobs (registry login, build tools). Each variant replaces it.
+.mrsentry_lang_setup:
+  script:
+    - echo "no language setup"
+
+.mrsentry_base:
+  image: $MRSENTRY_JOB_IMAGE
+  stage: review
+  id_tokens:
+    GITLAB_OIDC_TOKEN:
+      aud: https://git.tech.theverygroup.com
+  variables:
+    GIT_DEPTH: "0"                              # full history: merge-base diffs and pushes
+  before_script:
+    - !reference [ .pe__common__aws_profile_setup, before_script ]
+    - |
+      # pip from CodeArtifact, as in the platform's .python_base
+      if aws configure list-profiles 2>/dev/null | grep -qx codeartifact; then
+        AWS_PROFILE=codeartifact aws codeartifact login --tool pip --repository pypi-store --domain tvg \
+          --domain-owner 289066362524 --region "$AWS_REGION"
+      fi
+    - !reference [ .mrsentry_install, script ]
+    - |
+      if [ -n "$MRSENTRY_AWS_PROFILE" ]; then export AWS_PROFILE="$MRSENTRY_AWS_PROFILE"; fi
+      if [ -z "$MRSENTRY_MODEL" ]; then unset MRSENTRY_MODEL; fi
+      # generated child jobs run on the same kind of runner as this job
+      export MRSENTRY_CHILD_TAGS="${MRSENTRY_CHILD_TAGS:-$(printf '%s' "${CI_RUNNER_TAGS:-}" | tr -d '[]" ')}"
+      test "$CI_PIPELINE_DEBUG" == "true" && mrsentry doctor || true
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths: [mrsentry-out/]
+    reports:
+      codequality: mrsentry-out/gl-code-quality-report.json
+      dotenv: mrsentry-out/mrsentry.env
+  interruptible: true
+
+# Fix jobs: the language image plus registry access, so lockfiles can be regenerated and the build verified.
+.mrsentry_fix_base:
+  extends: .mrsentry_base
+  image: $MRSENTRY_FIX_IMAGE
+  before_script:
+    - !reference [ .mrsentry_base, before_script ]
+    - !reference [ .mrsentry_lang_setup, script ]
+
+####################
+# MERGE REQUESTS   #
+####################
+
+mrsentry-review:
+  extends: .mrsentry_base
+  rules:
+    - if: $MRSENTRY_DISABLED == "true"
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"   # mr (== auto)
+  script:
+    - |
+      if [ "$MRSENTRY_MR_FIX" != "true" ]; then export MRSENTRY_FIX__ENABLED=false; fi
+    - >
+      mrsentry run mr
+      ${MRSENTRY_ECR_IMAGE:+--image "$MRSENTRY_ECR_IMAGE"}
+      --child-image "$MRSENTRY_FIX_IMAGE"
+      --fix-when "$MRSENTRY_FIX_WHEN"
+  allow_failure: true                           # advisory: never blocks the merge
+
+# Child pipeline written by mrsentry-review: the fix job, or a no-op that says why nothing is needed.
+mrsentry-fix:
+  stage: review
+  needs:
+    - job: mrsentry-review
+      artifacts: true
+  rules:
+    - if: $MRSENTRY_DISABLED == "true" || $MRSENTRY_ECR_IMAGE == ""
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"   # mr (== auto; the fix job follows MRSENTRY_FIX_WHEN)
+  trigger:
+    include:
+      - artifact: mrsentry-out/fix-pipeline.yml
+        job: mrsentry-review
+    strategy: depend
+  allow_failure: true
+
+####################
+# SCHEDULES        #
+####################
+
+# Nightly: scan the newest image and keep one fix MR open against the default branch. No review.
+mrsentry-scheduled-fix:
+  extends: .mrsentry_fix_base
+  rules:
+    - if: $MRSENTRY_DISABLED == "true" || $MRSENTRY_ECR_IMAGE == ""
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "schedule"   # schedule (== auto)
+  script:
+    - mrsentry run scheduled --image "$MRSENTRY_ECR_IMAGE"

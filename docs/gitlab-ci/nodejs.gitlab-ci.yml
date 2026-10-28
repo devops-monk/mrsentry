@@ -1,0 +1,27 @@
+# mrsentry for Node.js / TypeScript (npm, pnpm or yarn) projects. Usage: see README.md in this folder.
+
+include:
+  - local: /docs/gitlab-ci/mrsentry-base.gitlab-ci.yml
+
+variables:
+  # Node plus Python (mrsentry itself runs on Python).
+  MRSENTRY_FIX_IMAGE: $GITLABCI_IMAGE_LATEST_NODEJS24_PYTHON
+  # The generated MR-fix child pipeline loads this same file, so it gets the setup below.
+  MRSENTRY_CHILD_INCLUDE: '{"project": "$MRSENTRY_CI_PROJECT", "ref": "$MRSENTRY_CI_REF", "file": "/docs/gitlab-ci/nodejs.gitlab-ci.yml"}'
+  MRSENTRY_REVIEW__EXTRA_INSTRUCTIONS: |
+    - Only raise issues that matter: bugs, security, performance, reliability. No nitpicks or style comments.
+    - When a design pattern or a SOLID principle would make the change clearly simpler or safer, name it and show it.
+    - Flag unhandled promise rejections, missing await, unvalidated request input, and `any` that hides a real type error.
+    - Suggest modern syntax (optional chaining, nullish coalescing, async/await over callbacks) where it makes the code simpler.
+    - Keep a friendly, appreciative tone.
+
+.mrsentry_lang_setup:
+  script:
+    - |
+      # npm from CodeArtifact, as in the platform's .nodejs_base (writes ~/.npmrc, outside the repo).
+      if aws configure list-profiles 2>/dev/null | grep -qx codeartifact; then
+        AWS_PROFILE=codeartifact aws codeartifact login --tool npm --domain tvg --domain-owner 289066362524 \
+          --repository tvg-repository --region "$AWS_REGION"
+      fi
+      if [ -f pnpm-lock.yaml ] || [ -f yarn.lock ]; then corepack enable || true; fi
+      node --version

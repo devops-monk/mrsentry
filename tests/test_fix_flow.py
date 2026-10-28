@@ -222,3 +222,18 @@ def test_child_pipeline_runner_tags_and_setup():
                                   tags="eks, shared", before_script="pip install mrsentry\nmrsentry version")
     job = yaml.safe_load(y)["mrsentry:no-fix-needed"]
     assert job["tags"] == ["eks", "shared"] and job["before_script"] == ["pip install mrsentry", "mrsentry version"]
+
+
+def test_child_pipeline_include_and_extends(env):
+    import yaml
+
+    scan = fake_scan()
+    from mrsentry.deps import discover, map_vulnerabilities
+
+    graphs, _ = discover(FX.parent, run_build_tools=False)
+    scan.mapping = map_vulnerabilities(scan.vulnerabilities, graphs, allow_major=False)
+    inc = "- project: platform/mrsentry\n  ref: v1\n  file: /docs/gitlab-ci/java.gitlab-ci.yml\n"
+    y = yaml.safe_load(flows.child_pipeline_yaml(scan, head_is_fix=False, fix_enabled=True, image="i",
+                                                 when="on_success", include=inc, extends=".mrsentry_fix_base"))
+    assert y["include"] == [{"project": "platform/mrsentry", "ref": "v1", "file": "/docs/gitlab-ci/java.gitlab-ci.yml"}]
+    assert y["mrsentry:fix"]["extends"] == ".mrsentry_fix_base"

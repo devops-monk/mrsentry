@@ -1,0 +1,33 @@
+# mrsentry for Java (Gradle or Maven) projects. Usage: see README.md in this folder.
+
+include:
+  - local: /docs/gitlab-ci/mrsentry-base.gitlab-ci.yml
+
+variables:
+  # Fix jobs need the JDK and your build tool to regenerate dependencies and run the build.
+  MRSENTRY_FIX_IMAGE: $GITLABCI_IMAGE_LATEST_JAVA21
+  # The generated MR-fix child pipeline loads this same file, so it gets the setup below.
+  MRSENTRY_CHILD_INCLUDE: '{"project": "$MRSENTRY_CI_PROJECT", "ref": "$MRSENTRY_CI_REF", "file": "/docs/gitlab-ci/java.gitlab-ci.yml"}'
+  MRSENTRY_REVIEW__EXTRA_INSTRUCTIONS: |
+    - Only raise issues that matter: bugs, security, performance, reliability. No nitpicks or style comments.
+    - When a design pattern or a SOLID principle would make the change clearly simpler or safer, name it and show it.
+    - Suggest newer Java features (records, switch expressions, pattern matching, text blocks, sealed types) where they make the code simpler.
+    - Watch for Spring pitfalls: @Transactional on private or self-invoked methods, field injection, blocking calls in reactive code.
+    - Flag Optional misuse, swallowed exceptions and resources not closed with try-with-resources.
+    - Keep a friendly, appreciative tone.
+
+.mrsentry_lang_setup:
+  script:
+    - |
+      # CodeArtifact for Gradle and Maven, as in the platform's .java_base. The token goes in user-level config,
+      # never in a file in the repo, so a fix commit can't pick it up.
+      if aws configure list-profiles 2>/dev/null | grep -qx codeartifact; then
+        CODEARTIFACT_AUTH_TOKEN=$(aws codeartifact get-authorization-token --domain tvg --domain-owner 289066362524 \
+          --query authorizationToken --output text --profile codeartifact --region "$AWS_REGION")
+        export CODEARTIFACT_AUTH_TOKEN
+        mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}"
+        echo "repoPassword=$CODEARTIFACT_AUTH_TOKEN" >> "${GRADLE_USER_HOME:-$HOME/.gradle}/gradle.properties"
+        # Maven settings.xml files usually read ${env.CODEARTIFACT_AUTH_TOKEN}; let the verify build see it.
+        export MRSENTRY_FIX__BUILD_ENV_PASSTHROUGH='["CODEARTIFACT_AUTH_TOKEN"]'
+      fi
+      java -version 2>&1 | head -1
