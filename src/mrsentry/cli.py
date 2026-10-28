@@ -44,7 +44,8 @@ DryRunOpt = typer.Option(None, "--dry-run/--no-dry-run", help="Do not write to G
 OutDirOpt = typer.Option(None, "--output-dir", "-o", help="Artifacts directory (default mrsentry-out).")
 FailOnOpt = typer.Option(None, "--fail-on", help="Exit 1 if a finding/vuln >= severity "
                          "(critical|high|medium|low|info).")
-ModelOpt = typer.Option(None, "--model", help="Override llm.profiles.default.model (LiteLLM model string).")
+ModelOpt = typer.Option(None, "--model", help="Override llm.profiles.default.model (LiteLLM model string; "
+                        "env: MRSENTRY_MODEL).")
 VerboseOpt = typer.Option(False, "--verbose", "-v", help="Debug logging.")
 
 
@@ -88,7 +89,7 @@ def _overrides(*, mr_url: str | None = None, project: str | None = None, mr: int
 
 def _settings(config: str | None, overrides: dict, verbose: bool, model: str | None = None,
               repo_dir: str | None = None) -> Settings:
-    s, warns = load_settings(config, repo_dir=repo_dir, cli_overrides=overrides)
+    s, warns = load_settings(config, repo_dir=repo_dir, cli_overrides=overrides, explicit_model=bool(model))
     if model:
         prof = s.llm.profiles.get("default")
         data = s.model_dump()

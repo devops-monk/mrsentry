@@ -164,7 +164,8 @@ llm:
   max_cost_usd_per_run: 5
 ```
 
-- **Quick override:** `--model azure/my-deployment`, or set `MRSENTRY_LLM__PROFILES__DEFAULT__MODEL`.
+- **Quick override:** `--model azure/my-deployment`, or set `MRSENTRY_MODEL`.
+- **Azure with no config:** when `AZURE_OPENAI_API_ENDPOINT`, `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_API_DEPLOYMENT_NAME` are set and nothing else names a model, they become the default profile (`AZURE_OPENAI_API_VERSION` optional).
 - **Structured output:** uses forced tool calls, with a JSON fallback for models without tool support. Results are validated with pydantic and get one self-repair round-trip.
 - **Cost and tokens:** reported in every overview note.
 

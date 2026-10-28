@@ -103,3 +103,37 @@ def test_token_lookup_order_and_custom_env(tmp_path, monkeypatch):
 
     monkeypatch.setenv("COMPANY_GL_BOT", "company")
     assert "COMPANY_GL_BOT" not in scrubbed_env({"COMPANY_GL_BOT"})  # hard-denied once configured
+
+
+AZURE_ENV = {"AZURE_OPENAI_API_ENDPOINT": "https://acme.openai.azure.com", "AZURE_OPENAI_API_KEY": "k",
+             "AZURE_OPENAI_API_DEPLOYMENT_NAME": "gpt-4o-prod"}
+
+
+def test_azure_openai_variables_become_default_profile():
+    s, _ = load_settings(environ=AZURE_ENV)
+    p = s.llm.profiles["default"]
+    assert (p.model, p.api_base, p.api_key_env) == ("azure/gpt-4o-prod", "https://acme.openai.azure.com",
+                                                   "AZURE_OPENAI_API_KEY")
+    assert p.api_version
+
+
+def test_azure_variables_never_override_a_configured_model(tmp_path):
+    s, _ = load_settings(environ={**AZURE_ENV, "MRSENTRY_MODEL": "bedrock/anthropic.claude"})
+    assert s.llm.profiles["default"].model == "bedrock/anthropic.claude"
+    assert not s.llm.profiles["default"].api_base  # Azure endpoint not mixed into another provider
+    f = tmp_path / "c.yml"
+    f.write_text("llm:\n  profiles:\n    default:\n      model: litellm_proxy/claude\n")
+    s, _ = load_settings(f, environ=AZURE_ENV)
+    assert s.llm.profiles["default"].model == "litellm_proxy/claude"
+    s, _ = load_settings(environ=AZURE_ENV, explicit_model=True)
+    assert not s.llm.profiles["default"].model.startswith("azure/")
+
+
+def test_multiline_text_env_stays_a_string():
+    text = "- Do not highlight nitpicks.\n- Prefer modern Java syntax.\n"
+    s, _ = load_settings(environ={"MRSENTRY_REVIEW__EXTRA_INSTRUCTIONS": text,
+                                  "MRSENTRY_LLM__PROFILES__FAST__MODEL": "openai/gpt-4.1-mini",
+                                  "MRSENTRY_LLM__PROFILES__FAST__API_KEY_ENV": "123"})
+    assert s.review.extra_instructions == text
+    assert s.llm.profiles["fast"].api_key_env == "123"
+    assert env_overrides({"MRSENTRY_REVIEW__EXCLUDE": '["a/**"]'})["review"]["exclude"] == ["a/**"]

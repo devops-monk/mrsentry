@@ -269,6 +269,26 @@ def filter_repo_config(data: dict) -> tuple[dict, list[str]]:
     return kept, dropped
 
 
+def _is_str_field(path: list[str]) -> bool:
+    """True when the settings field at `path` is a plain string (dict-of-model levels, like profile names, skipped)."""
+    model: Any = Settings
+    i = 0
+    while i < len(path):
+        field = getattr(model, "model_fields", {}).get(path[i])
+        if field is None:
+            return False
+        ann = field.annotation
+        if isinstance(ann, type) and issubclass(ann, BaseModel):
+            model = ann
+        elif getattr(ann, "__origin__", None) is dict and isinstance(ann.__args__[1], type) \
+                and issubclass(ann.__args__[1], BaseModel):
+            model, i = ann.__args__[1], i + 1  # skip the dict key, e.g. llm.profiles.<name>
+        else:
+            return i == len(path) - 1 and ann is str
+        i += 1
+    return False
+
+
 def env_overrides(environ: dict[str, str] | None = None) -> dict:
     environ = dict(os.environ if environ is None else environ)
     out: dict = {}
@@ -280,8 +300,9 @@ def env_overrides(environ: dict[str, str] | None = None) -> dict:
             value = yaml.safe_load(raw) if raw.strip() else ""
         except yaml.YAMLError:
             value = raw
-        if path[-1] in ("token", "model", "api_base", "url", "image", "project", "api_version"):
-            value = raw  # keep strings verbatim (e.g. tokens that look like numbers)
+        if path[-1] in ("token", "model", "api_base", "url", "image", "project", "api_version") or (
+                not isinstance(value, str) and _is_str_field(path)):
+            value = raw  # keep strings verbatim (tokens that look like numbers, "- bullet" instructions)
         node = out
         for p in path[:-1]:
             node = node.setdefault(p, {})
@@ -309,6 +330,20 @@ def ci_defaults(environ: dict[str, str] | None = None) -> dict:
     return {"gitlab": gl} if gl else {}
 
 
+AZURE_API_VERSION = "2024-10-21"
+
+
+def azure_openai_profile(env: dict[str, str]) -> dict | None:
+    """A default LLM profile built from the Azure OpenAI variables teams often already have in CI."""
+    base = env.get("AZURE_OPENAI_ENDPOINT") or env.get("AZURE_OPENAI_API_ENDPOINT")
+    deployment = (env.get("AZURE_OPENAI_DEPLOYMENT") or env.get("AZURE_OPENAI_DEPLOYMENT_NAME")
+                  or env.get("AZURE_OPENAI_API_DEPLOYMENT_NAME"))
+    if not (base and deployment and env.get("AZURE_OPENAI_API_KEY")):
+        return None
+    return {"model": f"azure/{deployment}", "api_base": base, "api_key_env": "AZURE_OPENAI_API_KEY",
+            "api_version": env.get("AZURE_OPENAI_API_VERSION") or AZURE_API_VERSION}
+
+
 def _read_yaml(path: Path) -> dict:
     try:
         data = yaml.safe_load(path.read_text()) or {}
@@ -332,8 +367,9 @@ def load_settings(
     repo_dir: str | Path | None = None,
     cli_overrides: dict | None = None,
     environ: dict[str, str] | None = None,
+    explicit_model: bool = False,
 ) -> tuple[Settings, list[str]]:
-    """Return (settings, warnings)."""
+    """Return (settings, warnings). `explicit_model` means the caller will set the model (`--model`)."""
     env = dict(os.environ if environ is None else environ)
     warnings: list[str] = []
     data: dict = ci_defaults(env)
@@ -355,6 +391,13 @@ def load_settings(
             data = _deep_merge(data, kept)
 
     data = _deep_merge(data, env_overrides(env))
+    if env.get("MRSENTRY_MODEL"):
+        data = _deep_merge(data, {"llm": {"profiles": {"default": {"model": env["MRSENTRY_MODEL"]}}}})
+    default_profile = data.get("llm", {}).get("profiles", {}).get("default", {})
+    if not default_profile.get("model") and not explicit_model:
+        azure = azure_openai_profile(env)  # only when nothing else names a model, so it never mixes providers
+        if azure:
+            data = _deep_merge(data, {"llm": {"profiles": {"default": {**azure, **default_profile}}}})
     if cli_overrides:
         data = _deep_merge(data, _prune_none(cli_overrides))
     try:

@@ -213,3 +213,12 @@ def test_existing_mr_from_parent_scan_report(env, monkeypatch, tmp_path):
     monkeypatch.setattr(flows, "ecr_scanner", lambda s: (_ for _ in ()).throw(AssertionError("must not hit ECR")))
     res = flows.fix_flow(s, mode="existing-mr", scan_report=str(report))
     assert res.fix.verify.ok and res.scan.profile.frequency == "SCAN_ON_PUSH"
+
+
+def test_child_pipeline_runner_tags_and_setup():
+    import yaml
+
+    y = flows.child_pipeline_yaml(None, head_is_fix=False, fix_enabled=True, image="i", when="on_success",
+                                  tags="eks, shared", before_script="pip install mrsentry\nmrsentry version")
+    job = yaml.safe_load(y)["mrsentry:no-fix-needed"]
+    assert job["tags"] == ["eks", "shared"] and job["before_script"] == ["pip install mrsentry", "mrsentry version"]

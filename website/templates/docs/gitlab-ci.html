@@ -26,7 +26,10 @@
       <tr><td><code>GITLAB_TOKEN</code></td><td>yes</td><td>The bot token. <code>MRSENTRY_GITLAB_TOKEN</code> also works and wins if both are set. If your company already stores it under another name, set <code>MRSENTRY_GITLAB__TOKEN_ENV</code> to that name.</td></tr>
       <tr><td>LLM credentials</td><td>yes</td><td>e.g. <code>ANTHROPIC_API_KEY</code> or <code>AZURE_OPENAI_API_KEY</code>. Bedrock uses the AWS role and needs no key.</td></tr>
       <tr><td><code>MRSENTRY_CONFIG</code></td><td>no</td><td>A <b>File</b>-type variable holding your org config YAML (LLM profiles, verify commands, limits).</td></tr>
-      <tr><td><code>MRSENTRY_AWS_ROLE_ARN</code></td><td>for ECR / Bedrock</td><td>IAM role to assume through GitLab OIDC. Not needed on runners that already have an instance profile or IRSA.</td></tr>
+      <tr><td><code>MRSENTRY_MODEL</code></td><td>unset</td><td>Shortcut for the default profile's model, e.g. <code>bedrock/…</code> or <code>litellm_proxy/…</code>.</td></tr>
+  <tr><td><code>MRSENTRY_CHILD_TAGS</code></td><td>unset</td><td>Comma-separated runner tags for the generated child job. A child pipeline doesn't inherit the parent's <code>default:</code>, so set this when your runners need tags.</td></tr>
+  <tr><td><code>MRSENTRY_CHILD_BEFORE_SCRIPT</code></td><td>unset</td><td>Lines (one per step) added as the child job's <code>before_script</code>, e.g. installing mrsentry.</td></tr>
+  <tr><td><code>MRSENTRY_AWS_ROLE_ARN</code></td><td>for ECR / Bedrock</td><td>IAM role to assume through GitLab OIDC. Not needed on runners that already have an instance profile or IRSA.</td></tr>
     </table></div>
   </li>
   <li><b>Include the template</b>

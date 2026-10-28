@@ -22,6 +22,9 @@
 #                           pushes the dependency fix into the MR, only when something is fixable)
 #   schedule             -> mrsentry:scheduled-fix (no review; scan latest image; open/refresh one fix MR)
 #
+# Runners that need tags: the generated child pipeline doesn't inherit `default:`, so set MRSENTRY_CHILD_TAGS
+# (comma-separated) and, if the child image lacks mrsentry, MRSENTRY_CHILD_BEFORE_SCRIPT (one step per line).
+#
 # Jobs run in the `test` stage (GitLab does not expand variables in `stage:`). To move them, override in your
 # .gitlab-ci.yml, e.g.  `.mrsentry:base: { stage: security }`  and  `mrsentry:fix: { stage: security }`.
 
