@@ -11,6 +11,8 @@
 - 🔑 **Secret detection.** Keys, tokens, private keys and passwords on added lines become Critical findings with no LLM call, and the comment never repeats the secret. Every prompt and tool result is redacted before it reaches the model.
 - 🎫 **Checks the change against the ticket.** GitLab issues the MR closes and Jira tickets named in its title, branch or description go to the reviewer, so it can flag where the change misses what was asked for.
 - 🧭 **Reviewer guide.** The overview groups the MR into its key changes and says where a human reviewer should look first, with a Mermaid diagram for larger MRs.
+- 💬 **Answers replies.** When someone replies in an mrsentry thread ("why?", "this is intended because…"), the next run answers it. If the reply shows the comment was wrong, mrsentry says so, resolves the thread and doesn't raise it again on that MR.
+- 👎 **Learns from reactions.** 👍/👎 on mrsentry comments in the project's recent MRs are read at the start of each run. Kinds of comments the team keeps rejecting stop being posted (below high severity only), and the reviewer is told what the team doesn't want. Nothing is stored: the MR threads are the memory.
 - 🧵 **Reviewer-thread check.** Optionally checks each open thread a person started against the code changed since the comment, and lists the ones that still look unaddressed. As a merge gate (`mrsentry threads`), it fails the job until they are fixed. It never resolves people's threads.
 - 🔐 **ECR-aware security.**
   - Pulls High/Critical findings and detects how each repository is scanned: basic or enhanced (Amazon Inspector), and scan-on-push or continuous.
@@ -290,6 +292,14 @@ In CI, `CI_SERVER_URL`, `CI_PROJECT_ID` and `CI_MERGE_REQUEST_IID` are picked up
 | `review.human_threads` | `MRSENTRY_REVIEW__HUMAN_THREADS` | Literal | `"off"` | Check open reviewer threads against the current code: report lists the unaddressed ones in the overview; fail also exits 1. Never resolves them. |
 | `review.max_human_threads` | `MRSENTRY_REVIEW__MAX_HUMAN_THREADS` | int | `30` | Most reviewer threads checked per run (one LLM call each). |
 | `review.secrets` | `MRSENTRY_REVIEW__SECRETS` | bool | `true` | Flag secrets on added lines as critical findings (no LLM). Secrets are always redacted from text sent to the model. |
+| `review.replies` | `MRSENTRY_REVIEW__REPLIES` | bool | `true` | Answer people's replies in mrsentry threads on the next run, and concede (and resolve) when the reply shows the comment was wrong. |
+| `review.max_replies` | `MRSENTRY_REVIEW__MAX_REPLIES` | int | `10` | Most replies answered per run (one LLM call each). |
+| `review.feedback.enabled` | `MRSENTRY_REVIEW__FEEDBACK__ENABLED` | bool | `true` | Learn from 👍/👎 on mrsentry comments in recent MRs: drop kinds of comments the team keeps rejecting (below high severity) and tell the reviewer about them. |
+| `review.feedback.lookback_days` | `MRSENTRY_REVIEW__FEEDBACK__LOOKBACK_DAYS` | int | `90` | Read MRs updated in the last N days. |
+| `review.feedback.max_mrs` | `MRSENTRY_REVIEW__FEEDBACK__MAX_MRS` | int | `20` | Most recent MRs read per run. |
+| `review.feedback.max_comments` | `MRSENTRY_REVIEW__FEEDBACK__MAX_COMMENTS` | int | `200` | Most mrsentry comments whose reactions are read per run. |
+| `review.feedback.min_votes` | `MRSENTRY_REVIEW__FEEDBACK__MIN_VOTES` | int | `3` | People who must reject a kind of comment before it is dropped. |
+| `review.feedback.reject_ratio` | `MRSENTRY_REVIEW__FEEDBACK__REJECT_RATIO` | float | `0.7` | Share of votes that must be 👎 before it is dropped. |
 | `review.guide` | `MRSENTRY_REVIEW__GUIDE` | bool | `true` | Add a reviewer guide (key changes, where to look) to the overview. |
 | `review.guide_diagram_min_files` | `MRSENTRY_REVIEW__GUIDE_DIAGRAM_MIN_FILES` | int | `6` | Add a Mermaid diagram to the guide when the MR touches at least this many files (0 = never). |
 | `ecr.enabled` | `MRSENTRY_ECR__ENABLED` | bool | `true` | Run the ECR vulnerability step when an image is given. |

@@ -94,6 +94,11 @@ A repo can also commit `.mrsentry.yml` to tune review behaviour: categories, exc
 - **Tokens stay out of the repo:** registry tokens are written only to user-level config: `~/.npmrc`, `~/.gradle/gradle.properties` and pip config. A fix commit therefore can't include them.
 - **Maven:** the build sees `CODEARTIFACT_AUTH_TOKEN`, which is what `settings.xml` files usually read.
 
+## Replies and reactions
+
+- **Replies:** when someone replies in an mrsentry thread, the next `mrsentry-review` run answers it. GitLab doesn't start pipelines for comments, so push again or re-run the job to get the answer straight away.
+- **Reactions:** 👍/👎 on mrsentry comments teach it what your team wants. Kinds of comments that keep getting 👎 from at least 3 people stop being posted, apart from high and critical ones.
+
 ## Troubleshooting
 
 - **Check the setup:** set `CI_PIPELINE_DEBUG=true` to run `mrsentry doctor` before the job. It checks the token scopes, the LLM, AWS access and the build tools.

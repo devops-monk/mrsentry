@@ -104,6 +104,7 @@ class ReviewEngine:
         self.head_sha = head_sha
         self.previous_hashes = previous_hashes or {}
         self.guidelines: list[Guideline] = load_guidelines(cfg.guidelines, self.root)
+        self.rejected = ""  # titles of comments the team rejected before (set per run)
 
     # ---- planning ------------------------------------------------------------------------------------------
     def select_files(self, files: list[FileDiff], result: ReviewResult) -> list[FileItem]:
@@ -183,7 +184,8 @@ class ReviewEngine:
 
     # ---- run -----------------------------------------------------------------------------------------------
     def run(self, files: list[FileDiff], *, title: str = "", description: str = "",
-            issues: str = "") -> ReviewResult:
+            issues: str = "", rejected: list[str] | None = None) -> ReviewResult:
+        self.rejected = "\n".join(f"- {t}" for t in rejected or [])
         result = ReviewResult()
         items = self.select_files(files, result)
         result.reviewed_files = sorted({it.fd.path for it in items})
@@ -253,7 +255,8 @@ class ReviewEngine:
         system = prompts.REVIEW_SYSTEM.render(
             stack=stack, language=self.cfg.language, categories=", ".join(self.cfg.categories),
             guidelines="\n".join(g.render() for g in gl.values()), extra_instructions=self.cfg.extra_instructions,
-            conventions=conventions, max_steps=self.cfg.agent.max_steps if self.cfg.agent.enabled else 0)
+            conventions=conventions, rejected=self.rejected,
+            max_steps=self.cfg.agent.max_steps if self.cfg.agent.enabled else 0)
         files_ctx = [{
             "path": it.fd.path, "language": it.language, "status": it.status,
             "imports": imports_of(it.source), "context": enclosing_blocks(it.fd, it.source),

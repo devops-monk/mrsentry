@@ -151,6 +151,9 @@ class GitLabClient:
                 return None
             raise
 
+    def note_awards(self, project: str | int, iid: int, note_id: int) -> list[dict]:
+        return self.paginate(f"/projects/{project_ref(project)}/merge_requests/{iid}/notes/{note_id}/award_emoji")
+
     def mr_notes(self, project: str | int, iid: int) -> list[dict]:
         return self.paginate(f"/projects/{project_ref(project)}/merge_requests/{iid}/notes", sort="asc")
 

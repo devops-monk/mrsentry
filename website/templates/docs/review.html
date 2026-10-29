@@ -77,6 +77,25 @@
 </ul>
 <p>Generating the guide costs one extra model call. If it fails, the review is posted without it. Turn it off with <code>review.guide: false</code>.</p>
 
+<h2 id="replies">Replies in mrsentry threads</h2>
+<p>If the last note in an open mrsentry thread is from a person, the next run answers it (<code>review.replies</code>, at most <code>review.max_replies</code> per run). The model sees the thread, the code when the comment was written, the changes since, and the current code. It then picks one of three outcomes:</p>
+<ul>
+  <li><b>answer:</b> the reply asked a question, so mrsentry answers it.</li>
+  <li><b>stand:</b> the problem is real and still in the code, so mrsentry explains why and leaves the thread open.</li>
+  <li><b>concede:</b> the reply shows the comment was wrong or is already handled, so mrsentry says so and resolves the thread. That finding isn't reported again on the MR, and it counts as a 👎 for that kind of comment.</li>
+</ul>
+<p>GitLab doesn't start pipelines for comments, so the answer comes with the next push or when the <code>review</code> job is re-run. Incremental review makes that re-run cheap.</p>
+
+<h2 id="feedback">Learning from reactions</h2>
+<p>At the start of a review, mrsentry reads its own comments on the project's most recently updated MRs (<code>review.feedback.max_mrs</code>, within <code>review.feedback.lookback_days</code>) and the reactions on them:</p>
+<ul>
+  <li>👍 counts as accepted, and 👎 as rejected. Each person gets one vote per comment, and a changed vote replaces the earlier one. Threads where mrsentry conceded count as rejected.</li>
+  <li>A <i>kind</i> of comment is the guideline it cites or, failing that, the first words of its title.</li>
+  <li>A kind is dropped once at least <code>min_votes</code> people rejected it and the share of 👎 is at least <code>reject_ratio</code>. Dropped comments are listed in the run details.</li>
+  <li>The reviewer is also given the titles the team rejected, so it avoids similar points.</li>
+</ul>
+<p>High and critical findings, secrets and comments already posted are never dropped. Nothing is stored outside GitLab, so deleting the comments resets what mrsentry learned. Turn this off with <code>review.feedback.enabled: false</code>.</p>
+
 <h2 id="reviewer-threads">Reviewer threads</h2>
 <p>mrsentry can also check the threads people opened. For each unresolved, line-anchored thread it compares the code at the time of the comment with the changes made since, and asks the model whether the concern is addressed. Threads on files that haven't changed since the comment are reported as open without a model call.</p>
 <ul>

@@ -25,7 +25,9 @@ from .errors import ConfigError
 from .issues import jira_client, linked_issues
 from .report import render_overview, write_artifacts
 from .review.engine import AnchoredFinding, ReviewEngine, ReviewResult
+from .review.feedback import Feedback, collect, suppress
 from .review.publisher import Publisher, PublishReport
+from .review.replies import ReplyReport, conceded_fingerprints, run_replies
 from .review.schema import Finding, ReviewerGuide
 from .review.threads import ThreadCheck, check_threads, threads_markdown
 
@@ -41,6 +43,7 @@ class FlowResult:
     fix: Any = None
     artifacts: list[Path] = field(default_factory=list)
     threads: list[ThreadCheck] | None = None
+    replies: ReplyReport | None = None
     messages: list[str] = field(default_factory=list)
 
 
@@ -133,10 +136,38 @@ def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any =
         res.messages += issue_notes
         review: ReviewResult | None = None
         rep: PublishReport | None = None
+        fb = Feedback()
+        if s.review.enabled and s.review.feedback.enabled:
+            try:
+                fb = collect(gl, ctx.project["id"], bot.get("id"), s.review.feedback)
+            except Exception as e:  # learning is a bonus; never fail the review over it
+                res.messages.append(f"could not read feedback from recent MRs: {str(e)[:160]}")
+        replies = ReplyReport()
+        discussions = gl.mr_discussions(ctx.project["id"], iid)
+        if s.review.replies:
+            replies = run_replies(gl, ctx.project["id"], iid, repo, llm, discussions=discussions,
+                                  bot_id=bot.get("id"), head_sha=ctx.head_sha, language=s.review.language,
+                                  max_replies=s.review.max_replies, dry_run=s.dry_run or not publish)
+            res.replies = replies
+            if replies.answered:
+                n = sum(1 for _, o in replies.answered if o == "concede")
+                res.messages.append(f"answered {len(replies.answered)} reply(ies) in mrsentry threads"
+                                    + (f", conceded {n}" if n else ""))
+            res.messages += replies.errors
+        conceded = conceded_fingerprints(discussions, bot.get("id")) | replies.conceded
         if s.review.enabled:
             engine = ReviewEngine(s.review, llm, repo.path, head_sha=ctx.head_sha, previous_hashes=prev_hashes)
             review = engine.run(ctx.files, title=mr.get("title", ""), description=mr.get("description") or "",
-                                issues="\n\n".join(i.prompt() for i in issues))
+                                issues="\n\n".join(i.prompt() for i in issues), rejected=fb.hints())
+            gone = [a for a in review.findings if a.fingerprint in conceded]
+            review.findings = [a for a in review.findings if a.fingerprint not in conceded]
+            review.dropped += [(a.finding, "conceded after the author's reply") for a in gone]
+            posted = {t.fingerprint for t in publisher.existing()[0]}
+            review.findings, quiet = suppress(review.findings, fb, s.review.feedback, posted)
+            review.dropped += [(a.finding, "your team usually rejects this kind of comment") for a in quiet]
+            if quiet:
+                res.messages.append(f"left out {len(quiet)} comment(s) of a kind your team usually rejects "
+                                    f"(👎 on mrsentry comments in {fb.mrs} recent MR(s))")
             # carry forward hashes for files skipped as unchanged
             merged_hashes = {**prev.get("diff_hashes", {}), **review.diff_hashes}
             review.diff_hashes = merged_hashes

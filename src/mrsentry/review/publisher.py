@@ -23,8 +23,8 @@ from .engine import AnchoredFinding
 
 log = logging.getLogger(__name__)
 
-FINDING_MARK = "<!-- mrsentry:finding fp={fp} -->"
-FINDING_RE = re.compile(r"<!-- mrsentry:finding fp=([0-9a-f]{8,40}) -->")
+FINDING_MARK = "<!-- mrsentry:finding fp={fp}{g} -->"
+FINDING_RE = re.compile(r"<!-- mrsentry:finding fp=([0-9a-f]{8,40})(?: g=[^ ]+)? -->")
 OVERVIEW_MARK = "<!-- mrsentry:overview -->"
 STATE_RE = re.compile(r"<!-- mrsentry:state ([A-Za-z0-9+/=]+) -->")
 SEV_EMOJI = {"critical": "🔴", "high": "🟠", "medium": "🟡", "low": "🔵", "info": "⚪"}
@@ -63,7 +63,7 @@ def render_finding(a: AnchoredFinding, *, suggestions: bool = True) -> str:
     origin = {"secret": "secret scan", "rule": f"matched rule `{f.guideline_id}`"}.get(a.origin)
     parts += ["", "<sub>mrsentry · " + (origin or f"confidence {f.confidence:.0%}"
                                         + (" · verified with repo tools" if f.verified_by_tools else "")) + "</sub>",
-              FINDING_MARK.format(fp=a.fingerprint)]
+              FINDING_MARK.format(fp=a.fingerprint, g=f" g={f.guideline_id}" if f.guideline_id else "")]
     return "\n".join(parts)
 
 

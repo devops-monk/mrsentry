@@ -107,6 +107,16 @@ class LLMConfig(_Model):
     input_token_budget: int = Field(600_000, description="Total input-token budget for one review run.")
 
 
+class FeedbackConfig(_Model):
+    enabled: bool = Field(True, description="Learn from 👍/👎 on mrsentry comments in recent MRs: drop kinds of "
+                          "comments the team keeps rejecting (below high severity) and tell the reviewer about them.")
+    lookback_days: int = Field(90, description="Read MRs updated in the last N days.")
+    max_mrs: int = Field(20, description="Most recent MRs read per run.")
+    max_comments: int = Field(200, description="Most mrsentry comments whose reactions are read per run.")
+    min_votes: int = Field(3, description="People who must reject a kind of comment before it is dropped.")
+    reject_ratio: float = Field(0.7, description="Share of votes that must be 👎 before it is dropped.")
+
+
 class AgentConfig(_Model):
     enabled: bool = Field(True, description="Let the model call read-only repo tools to verify findings.")
     max_steps: int = Field(12, description="Max tool-calling rounds per review unit.")
@@ -150,6 +160,10 @@ class ReviewConfig(_Model):
     max_human_threads: int = Field(30, description="Most reviewer threads checked per run (one LLM call each).")
     secrets: bool = Field(True, description="Flag secrets on added lines as critical findings (no LLM). Secrets are "
                           "always redacted from text sent to the model.")
+    replies: bool = Field(True, description="Answer people's replies in mrsentry threads on the next run, and "
+                          "concede (and resolve) when the reply shows the comment was wrong.")
+    max_replies: int = Field(10, description="Most replies answered per run (one LLM call each).")
+    feedback: FeedbackConfig = Field(default_factory=FeedbackConfig, description="Learning from reactions.")
     guide: bool = Field(True, description="Add a reviewer guide (key changes, where to look) to the overview.")
     guide_diagram_min_files: int = Field(6, description="Add a Mermaid diagram to the guide when the MR touches at "
                                          "least this many files (0 = never).")

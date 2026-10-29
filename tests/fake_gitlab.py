@@ -38,6 +38,7 @@ class FakeGitLab:
         self.rejected_positions: list[dict] = []
         self.issues: dict[int, dict] = {}      # iid -> issue
         self.closes: list[int] = []            # iids the MR closes
+        self.awards: dict[int, list[dict]] = {}  # note id -> award emoji
 
     # ------------------------------------------------------------------------------------------------------
     def transport(self) -> httpx.MockTransport:
@@ -175,6 +176,9 @@ class FakeGitLab:
             if body.get("state_event") == "close":
                 x["state"] = "closed"
             return ok(x)
+        mm = re.fullmatch(rf"{MR}/notes/(\d+)/award_emoji", path)
+        if mm and m == "GET":
+            return ok(self.awards.get(int(mm.group(1)), []), headers={"X-Next-Page": ""})
         if path == f"{MR}/closes_issues" and m == "GET":
             return ok([self.issues[i] for i in self.closes], headers={"X-Next-Page": ""})
         mm = re.fullmatch(rf"{P}/issues/(\d+)", path)
