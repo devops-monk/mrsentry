@@ -75,7 +75,7 @@ mrsentry hook install                    # pre-push hook: blocks on high+ findin
 
 | Method | Command |
 |---|---|
-| Standalone binary, no Python needed (Linux amd64/arm64, glibc 2.26+) | `tar -xzf mrsentry-0.1.0-linux-amd64.tar.gz -C /opt && ln -sf /opt/mrsentry/mrsentry /usr/local/bin/mrsentry` |
+| Standalone binary, no Python needed (Linux amd64/arm64 with glibc 2.26+, macOS arm64/amd64) | `tar -xzf mrsentry-0.1.0-linux-amd64.tar.gz -C /opt && ln -sf /opt/mrsentry/mrsentry /usr/local/bin/mrsentry` |
 | Clone + installer (Debian/Ubuntu/AL2/AL2023/RHEL/macOS) | `git clone https://gitlab.example.com/platform/mrsentry.git && sh mrsentry/install.sh` |
 | uv, from git | `uv tool install git+https://gitlab.example.com/platform/mrsentry.git@v0.1.0` |
 | pipx, from git | `pipx install git+https://gitlab.example.com/platform/mrsentry.git@v0.1.0` |

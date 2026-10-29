@@ -26,8 +26,10 @@
   <tr><th>File</th><th>Runs on</th></tr>
   <tr><td><code>mrsentry-&lt;version&gt;-linux-amd64.tar.gz</code></td><td>x86-64 Linux with glibc 2.26 or newer, including Amazon Linux 2 and 2023, Debian 12, Ubuntu 24.04 and RHEL/Rocky/Alma 8+ (each tested)</td></tr>
   <tr><td><code>mrsentry-&lt;version&gt;-linux-arm64.tar.gz</code></td><td>The same distros on ARM, such as Graviton</td></tr>
+  <tr><td><code>mrsentry-&lt;version&gt;-darwin-arm64.tar.gz</code></td><td>Apple Silicon Macs (M1 and later), macOS 11+</td></tr>
+  <tr><td><code>mrsentry-&lt;version&gt;-darwin-amd64.tar.gz</code></td><td>Intel Macs, macOS 10.15+</td></tr>
 </table></div>
-<p>The download is about 70&nbsp;MB, a folder of about 180&nbsp;MB once unpacked. It ships as a folder with a launcher, like the AWS CLI v2, rather than as one file: a single file has to unpack itself on every run and takes seconds to start, while the folder starts in a fraction of a second. Each file has a <code>.sha256</code> next to it.</p>
+<p>The Linux download is about 70&nbsp;MB and the macOS one about 90&nbsp;MB; each is a folder of about 180&nbsp;MB once unpacked. It ships as a folder with a launcher, like the AWS CLI v2, rather than as one file: a single file has to unpack itself on every run and takes seconds to start, while the folder starts in a fraction of a second. Each file has a <code>.sha256</code> next to it.</p>
 <h3>Install it</h3>
 <pre><code><span class="c"># by hand: unpack, link, done</span>
 tar -xzf mrsentry-0.1.0-linux-amd64.tar.gz -C /opt
@@ -37,12 +39,15 @@ mrsentry version
 <span class="c"># or let the installer download, verify the checksum, unpack and link it ({os} and {arch} are filled in)</span>
 MRSENTRY_BINARY='https://gitlab.example.com/api/v4/projects/&lt;id&gt;/packages/generic/mrsentry/0.1.0/mrsentry-0.1.0-{os}-{arch}.tar.gz' \
 MRSENTRY_BINARY_HEADER="PRIVATE-TOKEN: $GITLAB_TOKEN" sh mrsentry/install.sh</code></pre>
+<p>On a Mac, use <code>~/.local/share</code> and <code>~/.local/bin</code> (or <code>/usr/local</code> with <code>sudo</code>). The bundle isn't notarized, so if it was downloaded in a browser, clear the quarantine flag once with <code>xattr -dr com.apple.quarantine ~/.local/share/mrsentry</code>. Files fetched with <code>curl</code> or the installer don't get the flag.</p>
 <p>Upgrade by unpacking the new version over the old one, or by running the installer again. Uninstall with <code>rm -rf /opt/mrsentry /usr/local/bin/mrsentry</code>.</p>
 <h3>Where the files come from</h3>
-<p>The project's own pipeline builds both files on Amazon Linux 2, the oldest glibc it supports, so they also run on every newer distro. On a release tag it uploads them to the project's GitLab package registry at <code>.../packages/generic/mrsentry/&lt;version&gt;/</code>. To build one yourself, you only need Docker or uv:</p>
+<p>The project's own pipeline builds the Linux files on Amazon Linux 2, the oldest glibc it supports, so they also run on every newer distro. On a release tag it uploads them to the project's GitLab package registry at <code>.../packages/generic/mrsentry/&lt;version&gt;/</code>. The pipeline doesn't build the Mac files: build them on a Mac, or register a Mac as a GitLab runner. To build any of them yourself, you only need Docker or uv:</p>
 <pre><code>docker run --rm -v "$PWD:/src" -w /src amazonlinux:2 sh packaging/build-binary.sh   <span class="c"># linux, this machine's arch</span>
 sh packaging/build-binary.sh                                                       <span class="c"># or natively, e.g. on a Mac</span>
-ls dist-bin/     <span class="c"># mrsentry-0.1.0-linux-arm64.tar.gz  mrsentry-0.1.0-linux-arm64.tar.gz.sha256</span></code></pre>
+arch -x86_64 env MRSENTRY_BUILD_PYTHON=cpython-3.12-macos-x86_64-none \
+  sh packaging/build-binary.sh                                                     <span class="c"># Intel Mac build, from an Apple Silicon Mac</span>
+ls dist-bin/     <span class="c"># mrsentry-0.1.0-linux-arm64.tar.gz  mrsentry-0.1.0-linux-arm64.tar.gz.sha256 ...</span></code></pre>
 <div class="callout"><p><b>What the binary doesn't include.</b> Like <code>terraform</code> with its providers, it doesn't ship the external tools it calls: <code>git</code> for reviews, and <code>mvn</code>, <code>npm</code> and the like for fixes, plus <code>trivy</code> or <code>grype</code> for local scans. <code>mrsentry doctor</code> shows which ones it found. In CI, the <code>full</code> Docker image has all of them.</p></div>
 
 <h2 id="installer">The installer</h2>

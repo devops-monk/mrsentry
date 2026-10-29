@@ -4,6 +4,7 @@
 # Run on the oldest glibc you support: built on Amazon Linux 2 (2.26) it also runs on newer distros.
 #   sh packaging/build-binary.sh
 #   docker run --rm -v "$PWD:/src" -w /src amazonlinux:2 sh packaging/build-binary.sh
+#   arch -x86_64 env MRSENTRY_BUILD_PYTHON=cpython-3.12-macos-x86_64-none sh packaging/build-binary.sh   # Intel Mac
 set -eu
 cd "$(dirname "$0")/.."
 have() { command -v "$1" >/dev/null 2>&1; }
@@ -17,7 +18,8 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 uv build -q --wheel -o "$work/wheel" .
 version="$(ls "$work"/wheel/*.whl | sed -E 's#.*/mrsentry-([^-]+)-.*#\1#')"
-uv venv -q --python 3.12 "$work/venv"
+# uv's portable Python, never the host's: a Homebrew/distro build would raise the minimum OS version
+UV_PYTHON_PREFERENCE=only-managed uv venv -q --python "${MRSENTRY_BUILD_PYTHON:-3.12}" "$work/venv"
 # --no-build: only prebuilt wheels, so old-glibc hosts get dependency versions that ship compatible binaries
 VIRTUAL_ENV="$work/venv" uv pip install -q --no-build "$work"/wheel/*.whl pyinstaller
 "$work/venv/bin/pyinstaller" --onedir --name mrsentry --noconfirm --log-level ERROR \
