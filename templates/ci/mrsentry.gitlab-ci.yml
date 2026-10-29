@@ -4,7 +4,7 @@
 #
 #   include:
 #     - project: platform/mrsentry          # or `remote: https://.../mrsentry.gitlab-ci.yml`
-#       ref: v0.1.0
+#       ref: v0.1.1
 #       file: templates/ci/mrsentry.gitlab-ci.yml
 #   variables:
 #     MRSENTRY_ECR_IMAGE: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/orders-service   # optional: enables scan/fix

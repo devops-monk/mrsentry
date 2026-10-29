@@ -6,16 +6,16 @@
 <p class="lead">Unpack the standalone binary and put it on your <code>PATH</code>, like <code>terraform</code>: no Python needed. Or install straight from its git repository, where the installer provisions its own Python. Neither needs a public package registry.</p>
 
 <h2 id="host">Host the repository yourself</h2>
-<p>Keep a copy of the mrsentry repository on your own git server, for example as <code>platform/mrsentry</code> in GitLab, and tag releases such as <code>v0.1.0</code>. Everyone installs from there with the git access they already have, and your CI builds the Docker image from the same project. The examples below use <code>https://gitlab.example.com/platform/mrsentry.git</code>; swap in yours.</p>
+<p>Keep a copy of the mrsentry repository on your own git server, for example as <code>platform/mrsentry</code> in GitLab, and tag releases such as <code>v{{ version }}</code>. Everyone installs from there with the git access they already have, and your CI builds the Docker image from the same project. The examples below use <code>https://gitlab.example.com/platform/mrsentry.git</code>; swap in yours.</p>
 <div class="callout"><p><b>Private repository?</b> Installs use your normal git credentials: an SSH key (<code>ssh://git@gitlab.example.com/platform/mrsentry.git</code>) or a git credential helper. Never put a token in the URL, because it ends up in shell history and logs.</p></div>
 
 <h2 id="methods">Choose a method</h2>
 <div class="table-wrap"><table>
   <tr><th>Method</th><th>Command</th><th>Best for</th></tr>
-  <tr><td>Standalone binary</td><td><code>tar -xzf mrsentry-0.1.0-linux-amd64.tar.gz -C /opt</code><br><code>ln -sf /opt/mrsentry/mrsentry /usr/local/bin/mrsentry</code></td><td>Runners, VMs and servers, with no Python needed (recommended)</td></tr>
+  <tr><td>Standalone binary</td><td><code>tar -xzf mrsentry-{{ version }}-linux-amd64.tar.gz -C /opt</code><br><code>ln -sf /opt/mrsentry/mrsentry /usr/local/bin/mrsentry</code></td><td>Runners, VMs and servers, with no Python needed (recommended)</td></tr>
   <tr><td>Clone and install</td><td><code>git clone https://gitlab.example.com/platform/mrsentry.git</code><br><code>sh mrsentry/install.sh</code></td><td>Laptops, or a platform with no prebuilt binary</td></tr>
-  <tr><td>uv, from git</td><td><code>uv tool install git+https://gitlab.example.com/platform/mrsentry.git@v0.1.0</code></td><td>Developers who already use uv</td></tr>
-  <tr><td>pipx, from git</td><td><code>pipx install git+https://gitlab.example.com/platform/mrsentry.git@v0.1.0</code></td><td>Developers who already use pipx</td></tr>
+  <tr><td>uv, from git</td><td><code>uv tool install git+https://gitlab.example.com/platform/mrsentry.git@v{{ version }}</code></td><td>Developers who already use uv</td></tr>
+  <tr><td>pipx, from git</td><td><code>pipx install git+https://gitlab.example.com/platform/mrsentry.git@v{{ version }}</code></td><td>Developers who already use pipx</td></tr>
   <tr><td>Docker, <code>slim</code></td><td><code>docker build -f docker/Dockerfile --target slim -t mrsentry:slim .</code></td><td>Review and scan jobs</td></tr>
   <tr><td>Docker, <code>full</code></td><td><code>docker build -f docker/Dockerfile --target full -t mrsentry:full .</code></td><td>Fix jobs that need build toolchains</td></tr>
 </table></div>
@@ -32,12 +32,12 @@
 <p>The Linux download is about 70&nbsp;MB and the macOS one about 90&nbsp;MB; each is a folder of about 180&nbsp;MB once unpacked. It ships as a folder with a launcher, like the AWS CLI v2, rather than as one file: a single file has to unpack itself on every run and takes seconds to start, while the folder starts in a fraction of a second. Each file has a <code>.sha256</code> next to it.</p>
 <h3>Install it</h3>
 <pre><code><span class="c"># by hand: unpack, link, done</span>
-tar -xzf mrsentry-0.1.0-linux-amd64.tar.gz -C /opt
+tar -xzf mrsentry-{{ version }}-linux-amd64.tar.gz -C /opt
 ln -sf /opt/mrsentry/mrsentry /usr/local/bin/mrsentry
 mrsentry version
 
 <span class="c"># or let the installer download, verify the checksum, unpack and link it ({os} and {arch} are filled in)</span>
-MRSENTRY_BINARY='https://gitlab.example.com/api/v4/projects/&lt;id&gt;/packages/generic/mrsentry/0.1.0/mrsentry-0.1.0-{os}-{arch}.tar.gz' \
+MRSENTRY_BINARY='https://gitlab.example.com/api/v4/projects/&lt;id&gt;/packages/generic/mrsentry/{{ version }}/mrsentry-{{ version }}-{os}-{arch}.tar.gz' \
 MRSENTRY_BINARY_HEADER="PRIVATE-TOKEN: $GITLAB_TOKEN" sh mrsentry/install.sh</code></pre>
 <p>On a Mac, use <code>~/.local/share</code> and <code>~/.local/bin</code> (or <code>/usr/local</code> with <code>sudo</code>). The bundle isn't notarized, so if it was downloaded in a browser, clear the quarantine flag once with <code>xattr -dr com.apple.quarantine ~/.local/share/mrsentry</code>. Files fetched with <code>curl</code> or the installer don't get the flag.</p>
 <p>Upgrade by unpacking the new version over the old one, or by running the installer again. Uninstall with <code>rm -rf /opt/mrsentry /usr/local/bin/mrsentry</code>.</p>
@@ -47,7 +47,7 @@ MRSENTRY_BINARY_HEADER="PRIVATE-TOKEN: $GITLAB_TOKEN" sh mrsentry/install.sh</co
 sh packaging/build-binary.sh                                                       <span class="c"># or natively, e.g. on a Mac</span>
 arch -x86_64 env MRSENTRY_BUILD_PYTHON=cpython-3.12-macos-x86_64-none \
   sh packaging/build-binary.sh                                                     <span class="c"># Intel Mac build, from an Apple Silicon Mac</span>
-ls dist-bin/     <span class="c"># mrsentry-0.1.0-linux-arm64.tar.gz  mrsentry-0.1.0-linux-arm64.tar.gz.sha256 ...</span></code></pre>
+ls dist-bin/     <span class="c"># mrsentry-{{ version }}-linux-arm64.tar.gz  mrsentry-{{ version }}-linux-arm64.tar.gz.sha256 ...</span></code></pre>
 <div class="callout"><p><b>What the binary doesn't include.</b> Like <code>terraform</code> with its providers, it doesn't ship the external tools it calls: <code>git</code> for reviews, and <code>mvn</code>, <code>npm</code> and the like for fixes, plus <code>trivy</code> or <code>grype</code> for local scans. <code>mrsentry doctor</code> shows which ones it found. In CI, the <code>full</code> Docker image has all of them.</p></div>
 
 <h2 id="installer">The installer</h2>
@@ -66,8 +66,8 @@ ls dist-bin/     <span class="c"># mrsentry-0.1.0-linux-arm64.tar.gz  mrsentry-0
   <tr><td><code>MRSENTRY_BINARY_HEADER</code></td><td>—</td><td>HTTP header for a private download, e.g. <code>PRIVATE-TOKEN: …</code> or <code>JOB-TOKEN: $CI_JOB_TOKEN</code>. It is never printed.</td></tr>
   <tr><td><code>MRSENTRY_LIB_DIR</code></td><td><code>/opt/mrsentry</code> or <code>~/.local/share/mrsentry</code></td><td>Where the bundle is unpacked.</td></tr>
   <tr><td><code>MRSENTRY_REPO</code></td><td>—</td><td>Git repository to install from when the installer isn't run from a clone (https or <code>ssh://</code>).</td></tr>
-  <tr><td><code>MRSENTRY_VERSION</code></td><td>default branch</td><td>Tag or branch of <code>MRSENTRY_REPO</code>, such as <code>v0.1.0</code>.</td></tr>
-  <tr><td><code>MRSENTRY_SOURCE</code></td><td>the clone, or <code>MRSENTRY_REPO</code></td><td>Anything else uv can install: a source directory or a wheel URL/path. A requirement such as <code>mrsentry==0.1.0</code> also works if you do run an internal package index.</td></tr>
+  <tr><td><code>MRSENTRY_VERSION</code></td><td>default branch</td><td>Tag or branch of <code>MRSENTRY_REPO</code>, such as <code>v{{ version }}</code>.</td></tr>
+  <tr><td><code>MRSENTRY_SOURCE</code></td><td>the clone, or <code>MRSENTRY_REPO</code></td><td>Anything else uv can install: a source directory or a wheel URL/path. A requirement such as <code>mrsentry=={{ version }}</code> also works if you do run an internal package index.</td></tr>
   <tr><td><code>MRSENTRY_INDEX_URL</code></td><td>—</td><td>Only for that case: the internal index (Nexus, Artifactory, GitLab package registry).</td></tr>
   <tr><td><code>MRSENTRY_SHA256</code></td><td>—</td><td>Expected checksum of a wheel source, verified before install.</td></tr>
   <tr><td><code>MRSENTRY_EXTRAS</code></td><td>—</td><td>Optional extras. <code>treesitter</code> enables precise, syntax-aware extraction of the code around each change.</td></tr>
@@ -76,7 +76,7 @@ ls dist-bin/     <span class="c"># mrsentry-0.1.0-linux-arm64.tar.gz  mrsentry-0
 </table></div>
 <pre><code><span class="c"># install a tag without keeping a clone around</span>
 curl -fsSL https://mrsentry.devops-monk.com/install.sh \
-  | MRSENTRY_REPO=ssh://git@gitlab.example.com/platform/mrsentry.git MRSENTRY_VERSION=v0.1.0 sh</code></pre>
+  | MRSENTRY_REPO=ssh://git@gitlab.example.com/platform/mrsentry.git MRSENTRY_VERSION=v{{ version }} sh</code></pre>
 
 <h2 id="distros">Distribution notes</h2>
 <div class="table-wrap"><table>

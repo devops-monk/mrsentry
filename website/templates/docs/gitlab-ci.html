@@ -35,7 +35,7 @@
     <p>Build the <code>slim</code> (review only) or <code>full</code> (review and fix) image once and push it to your registry. See <a href="installation.html#docker">Docker images</a>.</p>
 <pre><code>include:
   - project: platform/mrsentry          <span class="c"># where you host mrsentry, or `remote: https://…/mrsentry.gitlab-ci.yml`</span>
-    ref: v0.1.0                         <span class="c"># a release tag, so upgrades are deliberate</span>
+    ref: v{{ version }}                         <span class="c"># a release tag, so upgrades are deliberate</span>
     file: templates/ci/mrsentry.gitlab-ci.yml
 
 variables:

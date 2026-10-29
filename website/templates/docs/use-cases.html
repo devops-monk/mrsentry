@@ -36,7 +36,7 @@
 <pre><code><span class="c"># .gitlab-ci.yml of the project you want reviewed</span>
 include:
   - project: platform/mrsentry                 <span class="c"># your copy of mrsentry</span>
-    ref: v0.1.0
+    ref: v{{ version }}
     file: templates/ci/mrsentry.gitlab-ci.yml
 
 variables:
@@ -70,7 +70,7 @@ mrsentry review --mr-url https://gitlab.example.com/group/app/-/merge_requests/4
 <h3>Pipeline</h3>
 <pre><code>include:
   - project: platform/mrsentry
-    ref: v0.1.0
+    ref: v{{ version }}
     file: templates/ci/mrsentry.gitlab-ci.yml
 
 variables:
@@ -126,7 +126,7 @@ git push --no-verify                         <span class="c"># skip the hook onc
 <h3>Pipeline</h3>
 <pre><code>include:
   - project: platform/mrsentry
-    ref: v0.1.0
+    ref: v{{ version }}
     file: templates/ci/mrsentry.gitlab-ci.yml
 
 variables:
@@ -161,7 +161,7 @@ mrsentry fix --image orders-service --mode existing-mr --mr-url https://gitlab.e
 <h3>Pipeline</h3>
 <pre><code>include:
   - project: platform/mrsentry
-    ref: v0.1.0
+    ref: v{{ version }}
     file: templates/ci/mrsentry.gitlab-ci.yml
 
 variables:
@@ -194,7 +194,7 @@ mrsentry run scheduled --image orders-service --dry-run       <span class="c"># 
 <h3>Pipeline</h3>
 <pre><code>include:
   - project: platform/mrsentry
-    ref: v0.1.0
+    ref: v{{ version }}
     file: templates/ci/mrsentry.gitlab-ci.yml
 
 variables:

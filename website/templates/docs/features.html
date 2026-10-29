@@ -23,7 +23,7 @@ mrsentry doctor            <span class="c"># checks token scopes, LLM, AWS and t
   <li><b>Include the template</b>
 <pre><code>include:
   - project: platform/mrsentry          <span class="c"># where you host mrsentry</span>
-    ref: v0.1.0
+    ref: v{{ version }}
     file: templates/ci/mrsentry.gitlab-ci.yml
 
 variables:
