@@ -4,6 +4,7 @@
 {% block content %}
 <h1>GitLab pipelines</h1>
 <p class="lead">One <code>include:</code> gives every merge request an AI review. Add an ECR image to scan and fix vulnerabilities as well, and a pipeline schedule to get a fix MR every night.</p>
+<div class="callout ok"><p><b>Looking for a recipe?</b> <a href="use-cases.html">Use cases</a> has ten complete setups, each with its pipeline code, command and settings: blocking merges, nightly fixes, reviewer-thread gates, Jira, alerts and more.</p></div>
 
 <figure>
   <div class="window"><img src="../static/img/pipeline.png" width="1280" height="520" alt="Merge request pipeline with mrsentry:review and a generated child pipeline running mrsentry:fix" loading="lazy"></div>
@@ -27,15 +28,14 @@
       <tr><td>LLM credentials</td><td>yes</td><td>e.g. <code>ANTHROPIC_API_KEY</code> or <code>AZURE_OPENAI_API_KEY</code>. Bedrock uses the AWS role and needs no key.</td></tr>
       <tr><td><code>MRSENTRY_CONFIG</code></td><td>no</td><td>A <b>File</b>-type variable holding your org config YAML (LLM profiles, verify commands, limits).</td></tr>
       <tr><td><code>MRSENTRY_MODEL</code></td><td>unset</td><td>Shortcut for the default profile's model, e.g. <code>bedrock/…</code> or <code>litellm_proxy/…</code>.</td></tr>
-  <tr><td><code>MRSENTRY_CHILD_TAGS</code></td><td>unset</td><td>Comma-separated runner tags for the generated child job. A child pipeline doesn't inherit the parent's <code>default:</code>, so set this when your runners need tags.</td></tr>
-  <tr><td><code>MRSENTRY_CHILD_BEFORE_SCRIPT</code></td><td>unset</td><td>Lines (one per step) added as the child job's <code>before_script</code>, e.g. installing mrsentry.</td></tr>
-  <tr><td><code>MRSENTRY_AWS_ROLE_ARN</code></td><td>for ECR / Bedrock</td><td>IAM role to assume through GitLab OIDC. Not needed on runners that already have an instance profile or IRSA.</td></tr>
+      <tr><td><code>MRSENTRY_AWS_ROLE_ARN</code></td><td>for ECR / Bedrock</td><td>IAM role to assume through GitLab OIDC. Not needed on runners that already have an instance profile or IRSA.</td></tr>
     </table></div>
   </li>
   <li><b>Include the template</b>
+    <p>Build the <code>slim</code> (review only) or <code>full</code> (review and fix) image once and push it to your registry. See <a href="installation.html#docker">Docker images</a>.</p>
 <pre><code>include:
   - project: platform/mrsentry          <span class="c"># where you host mrsentry, or `remote: https://…/mrsentry.gitlab-ci.yml`</span>
-    ref: main
+    ref: v0.1.0                         <span class="c"># a release tag, so upgrades are deliberate</span>
     file: templates/ci/mrsentry.gitlab-ci.yml
 
 variables:
@@ -57,6 +57,10 @@ variables:
   <tr><td><code>MRSENTRY_SCHEDULED_FIX</code></td><td><code>true</code></td><td>Set to <code>false</code> to disable the scheduled fix job.</td></tr>
   <tr><td><code>MRSENTRY_DISABLE_REVIEW</code></td><td>unset</td><td><code>true</code> skips review and fix jobs in MR pipelines.</td></tr>
   <tr><td><code>MRSENTRY_AWS_ROLE_ARN</code></td><td>unset</td><td>Enables the OIDC web-identity role assumption in <code>before_script</code>.</td></tr>
+  <tr><td><code>MRSENTRY_CHILD_TAGS</code></td><td>unset</td><td>Comma-separated runner tags for the generated child job. A child pipeline doesn't inherit the parent's <code>default:</code>, so set this when your runners need tags.</td></tr>
+  <tr><td><code>MRSENTRY_CHILD_BEFORE_SCRIPT</code></td><td>unset</td><td>Lines (one per step) added as the child job's <code>before_script</code>, e.g. installing mrsentry.</td></tr>
+  <tr><td><code>MRSENTRY_CHILD_INCLUDE</code></td><td>unset</td><td>An <code>include:</code> entry for the child pipeline, as YAML or JSON: one mapping or a list. Use it to load your CI library.</td></tr>
+  <tr><td><code>MRSENTRY_CHILD_EXTENDS</code></td><td>unset</td><td>A hidden job the child <code>mrsentry:fix</code> job extends, for example one that sets up OIDC, registry logins or a build tool.</td></tr>
 </table></div>
 <p>Any configuration key can also be set as a CI variable using the <code>MRSENTRY_&lt;SECTION&gt;__&lt;KEY&gt;</code> form, for example <code>MRSENTRY_REVIEW__MIN_SEVERITY=high</code>. See the <a href="configuration.html">Configuration reference</a>.</p>
 
@@ -67,7 +71,11 @@ variables:
   <tr><td><code>merge_request_event</code></td><td><code>mrsentry:fix</code> (child)</td><td>Pushes a dependency-fix commit into the MR. It reuses the parent's scan report, so it needs no AWS credentials. It's skipped when nothing is fixable or the head is already a bot fix.</td></tr>
   <tr><td><code>schedule</code></td><td><code>mrsentry:scheduled-fix</code></td><td>No review. Scans the latest image and opens or refreshes one fix MR.</td></tr>
 </table></div>
-<p>The jobs are <code>allow_failure: true</code> by default, so a review never blocks a merge. To gate merges on findings, set <code>output.fail_on: high</code> (exit code 1) and override <code>allow_failure: false</code> on <code>mrsentry:review</code>.</p>
+<p>The jobs are <code>allow_failure: true</code> by default, so a review never blocks a merge. To block merges on findings, set <code>MRSENTRY_OUTPUT__FAIL_ON: high</code> (exit code 1) and narrow <code>allow_failure</code> on <code>mrsentry:review</code>, so that an LLM outage or a moved MR head doesn't block anyone:</p>
+<pre><code>mrsentry:review:
+  allow_failure:
+    exit_codes: [2, 6]     <span class="c"># 2 = MR head moved, 6 = LLM unavailable</span></code></pre>
+<p>Then turn on <b>Pipelines must succeed</b> in the project's merge request settings. The full recipe is in <a href="use-cases.html#gate">Use cases</a>.</p>
 
 <h2 id="stage">Changing the stage</h2>
 <p>The jobs run in the <code>test</code> stage, because GitLab doesn't expand variables in <code>stage:</code>. To move them, override in your own <code>.gitlab-ci.yml</code>:</p>
@@ -93,6 +101,11 @@ mrsentry:fix:
   script:
     - mrsentry fix --mode existing-mr --scan-report mrsentry-out/mrsentry-report.json</code></pre>
 <p>Otherwise it writes a single <code>mrsentry:no-fix-needed</code> job that prints the reason: nothing fixable, fix disabled, or the head is already a bot fix.</p>
+<p>Your runners or build may need setup that the generated job doesn't have, such as runner tags, a registry login or AWS profiles. You can reuse what your own CI already defines:</p>
+<pre><code>variables:
+  MRSENTRY_CHILD_TAGS: docker,linux
+  MRSENTRY_CHILD_INCLUDE: '{"project": "platform/ci-library", "ref": "main", "file": "/jobs/build-base.yml"}'
+  MRSENTRY_CHILD_EXTENDS: .build-base          <span class="c"># a hidden job from that file</span></code></pre>
 
 <h2 id="oidc">AWS access with GitLab OIDC</h2>
 <p>The template requests an ID token with audience <code>sts.amazonaws.com</code>. When <code>MRSENTRY_AWS_ROLE_ARN</code> is set, it exports <code>AWS_ROLE_ARN</code> and <code>AWS_WEB_IDENTITY_TOKEN_FILE</code>, so boto3 (ECR) and LiteLLM (Bedrock) assume the role automatically, with no static keys.</p>
@@ -127,13 +140,13 @@ mrsentry:fix:
 <p>The <code>GetAuthorizationToken</code>, <code>BatchGetImage</code> and <code>GetDownloadUrlForLayer</code> actions are needed only for the local Trivy/Grype fallback, which pulls the image. The <code>bedrock:</code> actions are needed only if you use Bedrock. Other credential sources work too: a runner instance profile, IRSA on Kubernetes runners, or <code>AWS_*</code> variables.</p>
 
 <h2 id="dotenv">Using results in later jobs</h2>
-<p>The template publishes <code>mrsentry-out/mrsentry.env</code> as a dotenv report, so later jobs can branch on the results:</p>
-<pre><code>notify-security:
+<p>The template publishes <code>mrsentry-out/mrsentry.env</code> as a dotenv report, so later jobs can branch on the results. The variables are listed in <a href="troubleshooting.html#outputs">Outputs</a>. For Slack or Teams you don't need this: set <code>MRSENTRY_NOTIFY_WEBHOOK</code> (see <a href="use-cases.html#alerts">Use cases</a>).</p>
+<pre><code>security-sign-off:
   needs: [mrsentry:review]
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
   script:
-    - 'if [ "$MRSENTRY_REVIEW_MAX_SEVERITY" = "critical" ]; then ./notify.sh "Critical finding in !$CI_MERGE_REQUEST_IID"; fi'</code></pre>
+    - 'if [ "$MRSENTRY_REVIEW_MAX_SEVERITY" = "critical" ] || [ "$MRSENTRY_SCAN_STALE" = "true" ]; then ./request-sign-off.sh; fi'</code></pre>
 
 <h2 id="template">The full template</h2>
 <p>This is the file you include, shown exactly as it is in the repository:</p>

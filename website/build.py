@@ -35,6 +35,7 @@ REPO_URL = "https://github.com/devops-monk/mrsentry"
 DOCS = [
     ("docs/index.html", "Getting started", "Install, first review, first pipeline."),
     ("docs/features.html", "All features", "Every feature on one map: what it does, how to switch it on."),
+    ("docs/use-cases.html", "Use cases", "Ten ways teams use it, each with a pipeline, command and settings."),
     ("docs/installation.html", "Installation", "Installer, uv/pipx, Docker images, Linux distros."),
     ("docs/how-it-works.html", "How it works", "The review and fix pipelines, step by step."),
     ("docs/review.html", "AI code review", "Context, agent tools, verification, guidelines."),
@@ -203,6 +204,47 @@ def cli_commands() -> list[dict]:
     return out
 
 
+def reference_lookups(config: list[dict], commands: list[dict]) -> dict:
+    """Template helpers that fail the build when a page names a config key or command that doesn't exist."""
+    keys = {r["key"] for s in config for r in s["rows"]}
+    ids = {c["name"]: c["id"] for c in commands}
+
+    def cfg(key: str) -> dict:
+        if key not in keys:
+            raise SystemExit(f"template names unknown config key {key!r}")
+        return {"key": key, "env": env_var(key)}
+
+    def cmd(name: str) -> dict:
+        full = name if name.startswith("mrsentry ") else f"mrsentry {name}"
+        if full not in ids:
+            raise SystemExit(f"template names unknown command {full!r}")
+        return {"name": full, "id": ids[full]}
+
+    return {"cfg": cfg, "cmd": cmd}
+
+
+def check_links(pages: list[str]) -> None:
+    """Every relative link and #anchor in the built site must resolve."""
+    import re
+    from posixpath import dirname, join, normpath
+    ids = {p: set(re.findall(r'\bid="([^"]+)"', (DIST / p).read_text())) for p in pages}
+    bad = []
+    for p in pages:
+        for href in re.findall(r'\bhref="([^"]+)"', (DIST / p).read_text()):
+            if re.match(r"[a-z]+:|//|/", href) or href.startswith("static/") or "/static/" in href:
+                continue
+            path, _, frag = href.partition("#")
+            target = normpath(join(dirname(p), path)) if path else p
+            if target.endswith("/") or target == ".":
+                target = (target.rstrip("/") + "/index.html").lstrip("./") if target != "." else "index.html"
+            if target not in ids:
+                bad.append(f"{p}: {href} (no page {target})")
+            elif frag and frag not in ids[target]:
+                bad.append(f"{p}: {href} (no #{frag} in {target})")
+    if bad:
+        raise SystemExit("broken links:\n  " + "\n  ".join(sorted(set(bad))))
+
+
 # ---- build ----------------------------------------------------------------------------------------------------
 def build() -> None:
     env = jinja2.Environment(loader=jinja2.FileSystemLoader(HERE / "templates"), autoescape=True,
@@ -212,6 +254,8 @@ def build() -> None:
            "ci_template": (HERE.parent / "templates/ci/mrsentry.gitlab-ci.yml").read_text(),
            "example_config": (HERE.parent / "src/mrsentry/templates/mrsentry.example.yml").read_text()}
     ctx["lanes"] = feature_lanes(ctx["config"])
+    ctx["repo_trusted"] = {sec: sorted(keys or []) for sec, keys in REPO_TRUSTED_KEYS.items()}
+    env.globals.update(reference_lookups(ctx["config"], ctx["commands"]))
     if DIST.exists():
         shutil.rmtree(DIST)
     shutil.copytree(HERE / "static", DIST / "static")
@@ -224,6 +268,7 @@ def build() -> None:
         html = env.get_template(page).render(**ctx, page=page, root="../" * depth)
         out.write_text(html)
     (DIST / "404.html").write_text(env.get_template("404.html").render(**ctx, page="404.html", root="/"))
+    check_links(pages)
     urls = "\n".join(f"  <url><loc>{SITE_URL}/{p.replace('index.html', '')}</loc></url>" for p in pages)
     (DIST / "sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?>\n'
                                       f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}\n'

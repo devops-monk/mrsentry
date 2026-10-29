@@ -28,25 +28,26 @@
   - Runs your build/tests. If the upgrade breaks the build, the AI repairs the code.
   - Opens a new MR or pushes into the existing MR.
 - 🔌 **Any LLM.** Amazon Bedrock, Azure OpenAI, Anthropic, OpenAI, a LiteLLM proxy, or any OpenAI-compatible server (vLLM, Ollama, LM Studio), through [LiteLLM](https://docs.litellm.ai/). Named profiles, per-task models, fallbacks and cost limits.
-- 📦 **Easy to install.** One-line installer for Debian, Ubuntu, Amazon Linux 2/2023 and RHEL; `pipx`/`uv`; Docker images `slim` and `full`.
+- 📦 **Easy to install.** A standalone binary you unpack and put on your `PATH` (Linux and macOS, no Python needed), an installer that works from your own copy of this repo, `uv`/`pipx` straight from git, or the `slim` and `full` Docker images.
 
 ---
 
 ## Contents
 
 1. [Quick start](#quick-start)
-2. [Installation](#installation)
-3. [How it works](#how-it-works)
-4. [GitLab CI setup](#gitlab-ci-setup)
-5. [LLM providers](#llm-providers)
-6. [ECR scanning modes & freshness](#ecr-scanning-modes--freshness)
-7. [Vulnerability fixing](#vulnerability-fixing)
-8. [Commands](#commands)
-9. [Configuration](#configuration) and the [full parameter reference](#parameter-reference)
-10. [Security model](#security-model)
-11. [Outputs & exit codes](#outputs--exit-codes)
-12. [Troubleshooting](#troubleshooting)
-13. [Development](#development)
+2. [Use cases](#use-cases)
+3. [Installation](#installation)
+4. [How it works](#how-it-works)
+5. [GitLab CI setup](#gitlab-ci-setup)
+6. [LLM providers](#llm-providers)
+7. [ECR scanning modes & freshness](#ecr-scanning-modes--freshness)
+8. [Vulnerability fixing](#vulnerability-fixing)
+9. [Commands](#commands)
+10. [Configuration](#configuration) and the [full parameter reference](#parameter-reference)
+11. [Security model](#security-model)
+12. [Outputs & exit codes](#outputs--exit-codes)
+13. [Troubleshooting](#troubleshooting)
+14. [Development](#development)
 
 ---
 
@@ -70,6 +71,23 @@ mrsentry review --local                  # commits + uncommitted + new files vs 
 mrsentry review --local --staged         # only what you're about to commit
 mrsentry hook install                    # pre-push hook: blocks on high+ findings (git push --no-verify skips)
 ```
+
+## Use cases
+
+Each one has a diagram, the pipeline code, the command and its settings on the [Use cases page](https://mrsentry.devops-monk.com/docs/use-cases.html).
+
+| Use case | Turn it on with |
+|---|---|
+| [Review every merge request](https://mrsentry.devops-monk.com/docs/use-cases.html#review) | `include:` the CI template |
+| [Block merges on serious findings](https://mrsentry.devops-monk.com/docs/use-cases.html#gate) | `MRSENTRY_OUTPUT__FAIL_ON: high` + `allow_failure: {exit_codes: [2, 6]}` |
+| [Review before you push](https://mrsentry.devops-monk.com/docs/use-cases.html#local) | `mrsentry review --local`, `mrsentry hook install` |
+| [Fix image CVEs inside the MR](https://mrsentry.devops-monk.com/docs/use-cases.html#mr-fix) | `MRSENTRY_ECR_IMAGE` (+ `MRSENTRY_AWS_ROLE_ARN`) |
+| [Nightly fix merge request](https://mrsentry.devops-monk.com/docs/use-cases.html#nightly) | a pipeline schedule |
+| [Report CVEs without changing code](https://mrsentry.devops-monk.com/docs/use-cases.html#cve-report) | `mrsentry ecr status`, `mrsentry scan --fail-on critical` |
+| [Make sure reviewer comments are addressed](https://mrsentry.devops-monk.com/docs/use-cases.html#threads) | `MRSENTRY_REVIEW__HUMAN_THREADS: report`, or a `mrsentry threads` job |
+| [Check the change against its ticket](https://mrsentry.devops-monk.com/docs/use-cases.html#tickets) | on for GitLab issues; `JIRA_URL` + `JIRA_API_TOKEN` for Jira |
+| [Enforce your team's rules](https://mrsentry.devops-monk.com/docs/use-cases.html#guidelines) | `.mrsentry/guidelines.yml`, `mrsentry guidelines test` |
+| [Alert Slack or Teams](https://mrsentry.devops-monk.com/docs/use-cases.html#alerts) | `MRSENTRY_NOTIFY_WEBHOOK` |
 
 ## Installation
 
@@ -136,7 +154,7 @@ Scheduled pipeline ─▶ mrsentry run scheduled   (no review)
 ```yaml
 include:
   - project: platform/mrsentry
-    ref: main
+    ref: v0.1.0                          # a release tag
     file: templates/ci/mrsentry.gitlab-ci.yml
 
 variables:
@@ -144,6 +162,10 @@ variables:
   MRSENTRY_ECR_IMAGE: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/orders-service   # enables scan + fix
   MRSENTRY_FIX_WHEN: on_success        # or manual: a human clicks before the fix is pushed
 ```
+
+   To block merges on findings, set `MRSENTRY_OUTPUT__FAIL_ON: high` and override `mrsentry:review` with `allow_failure: {exit_codes: [2, 6]}`, so a moved MR head or an LLM outage doesn't block anyone. Then enable *Pipelines must succeed*.
+
+   If the generated child fix job needs your runner setup, set `MRSENTRY_CHILD_TAGS`, `MRSENTRY_CHILD_BEFORE_SCRIPT`, `MRSENTRY_CHILD_INCLUDE` (an `include:` entry) or `MRSENTRY_CHILD_EXTENDS` (a hidden job to extend).
 
    The jobs run in the `test` stage. To use another stage, override it in your `.gitlab-ci.yml` (`.mrsentry:base: { stage: security }` and `mrsentry:fix: { stage: security }`).
 
@@ -283,7 +305,7 @@ In CI, `CI_SERVER_URL`, `CI_PROJECT_ID` and `CI_MERGE_REQUEST_IID` are picked up
 | `gitlab.mr_iid` | `MRSENTRY_GITLAB__MR_IID` | int | `0` | Merge request IID. Defaults to $CI_MERGE_REQUEST_IID. |
 | `llm.profiles` | `MRSENTRY_LLM__PROFILES` | dict | `{"default": {"model": "anthropic/claude-sonnet-4-5", "api_base": "", "api_key_env": "", "api_version": "", "aws_region": "", "temperature": 0.1, "max_tokens": 8192, "timeout_s": 180.0, "extra": {}}}` | Named model profiles. |
 | `llm.roles.review` | `MRSENTRY_LLM__ROLES__REVIEW` | str | `"default"` | Profile used for the main review pass. |
-| `llm.roles.summarize` | `MRSENTRY_LLM__ROLES__SUMMARIZE` | str | `"default"` | Profile used for the critic/summarizer pass. |
+| `llm.roles.summarize` | `MRSENTRY_LLM__ROLES__SUMMARIZE` | str | `"default"` | Profile used for the critic pass, the reviewer guide and MR description, replies in mrsentry threads, and reviewer-thread checks. |
 | `llm.roles.fix_repair` | `MRSENTRY_LLM__ROLES__FIX_REPAIR` | str | `"default"` | Profile used for repairing builds broken by dependency bumps. |
 | `llm.fallbacks` | `MRSENTRY_LLM__FALLBACKS` | list |  | Profiles tried in order when a call fails. |
 | `llm.max_retries` | `MRSENTRY_LLM__MAX_RETRIES` | int | `3` | Retries per call (rate limits, transient errors). |

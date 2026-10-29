@@ -92,7 +92,8 @@ class LLMProfile(_Model):
 
 class LLMRoles(_Model):
     review: str = Field("default", description="Profile used for the main review pass.")
-    summarize: str = Field("default", description="Profile used for the critic/summarizer pass.")
+    summarize: str = Field("default", description="Profile used for the critic pass, the reviewer guide and MR "
+                           "description, replies in mrsentry threads, and reviewer-thread checks.")
     fix_repair: str = Field("default", description="Profile used for repairing builds broken by dependency bumps.")
 
 

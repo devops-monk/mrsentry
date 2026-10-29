@@ -43,6 +43,7 @@ mrsentry doctor --no-llm   <span class="c"># skip the test prompt</span></code><
 <p>The token is missing the <code>api</code> scope, has a role below Developer, or is <code>CI_JOB_TOKEN</code>, which can't post notes. <code>mrsentry doctor</code> prints the token's identity, scopes and access level for the project.</p>
 <h3 id="no-token">"GitLab token is not configured"</h3>
 <p>Set <code>GITLAB_TOKEN</code> or <code>MRSENTRY_GITLAB_TOKEN</code>. If your CI uses its own variable name, set <code>MRSENTRY_GITLAB__TOKEN_ENV</code> to that name.</p>
+<p>If the variable is set but the job still doesn't see it, check whether it's marked <b>Protected</b>. Protected variables are only passed to pipelines on protected branches and tags, so merge request pipelines from feature branches don't get them. Keep the variable masked, but not protected. The same applies to LLM keys, <code>JIRA_API_TOKEN</code> and <code>MRSENTRY_NOTIFY_WEBHOOK</code>.</p>
 <h3 id="inline">Comments land in the overview instead of inline</h3>
 <p>GitLab rejected the line position, for example because the line is outside the diff. mrsentry falls back to a file-level comment, then to the overview. The reason is in <code>mrsentry-report.json</code>.</p>
 <h3 id="drafts">"draft notes unavailable"</h3>
@@ -57,6 +58,19 @@ mrsentry doctor --no-llm   <span class="c"># skip the test prompt</span></code><
 <p>This is expected: on-push scans are only as fresh as the last push. Use <code>ecr.on_stale: local</code> with the <code>full</code> image (Trivy included), or ask the registry owner to enable enhanced continuous scanning.</p>
 <h3 id="mcp">"No module named 'mcp'"</h3>
 <p>Some LiteLLM releases import an optional package for every call that uses tools. mrsentry detects this and retries without that code path, so upgrade mrsentry if you see it.</p>
+<h3 id="jira">Linked Jira tickets are missing from the review</h3>
+<p>A failed lookup is listed in the run details as <i>could not read Jira PROJ-123: …</i>. A 401 usually means the wrong sign-in for your Jira type. Jira Cloud needs <code>JIRA_USER</code> (the account email) plus an API token in <code>JIRA_API_TOKEN</code>. Jira Server and Data Center use a personal access token alone, so leave <code>JIRA_USER</code> unset. Also check that the key's project is in <code>issues.jira_projects</code> when you set that list.</p>
+<h3 id="alerts">No Slack or Teams message</h3>
+<p>Messages are only sent for <i>new</i> items at or above <code>notify.min_severity</code>, which is critical by default, and each item is sent once. Check that <code>MRSENTRY_NOTIFY_WEBHOOK</code> reaches the job (see protected variables above). The job log says when a webhook call fails. It never prints the URL.</p>
+<h3 id="replies">A reply in an mrsentry thread got no answer</h3>
+<p>GitLab doesn't start a pipeline for a comment. The answer comes with the next push, or when you re-run the <code>mrsentry:review</code> job.</p>
+<h3 id="binary">The standalone binary won't start</h3>
+<ul>
+  <li><b><code>GLIBC_2.xx not found</code>:</b> the Linux bundles need glibc 2.26 or newer (Amazon Linux 2 or later). On an older distro, use the installer or the Docker image.</li>
+  <li><b><code>cannot execute binary file</code>, or the installer says the bundle doesn't run here:</b> the architecture doesn't match. Pick the <code>amd64</code> or <code>arm64</code> file for the machine (<code>uname -m</code>).</li>
+  <li><b>macOS says the app can't be opened:</b> the file was downloaded in a browser and quarantined. Run <code>xattr -dr com.apple.quarantine</code> on the unpacked folder once.</li>
+  <li><b>The first run is slow on macOS:</b> macOS checks a new unsigned program once. Later runs start in a fraction of a second.</li>
+</ul>
 <h3 id="al2">Install fails building tiktoken or hf-xet on Amazon Linux 2</h3>
-<p>Upgrade to the current installer. It detects glibc older than 2.28 and installs only prebuilt binaries.</p>
+<p>Upgrade to the current installer. It detects glibc older than 2.28 and installs only prebuilt binaries. Or skip Python entirely with the <a href="installation.html#binary">standalone binary</a>.</p>
 {% endblock %}

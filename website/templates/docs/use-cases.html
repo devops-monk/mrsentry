@@ -1,0 +1,336 @@
+{% extends "doc.html" %}
+{% from "partials/usecase.html" import flow, refs %}
+{% block title %}Use cases · mrsentry{% endblock %}
+{% block description %}Ten ways to use mrsentry, each with a diagram, the GitLab CI pipeline code, the command it runs, and links to its settings and detailed docs.{% endblock %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+<h1>Use cases</h1>
+<p class="lead">Pick what you want to achieve. Each use case shows what happens, the pipeline code to add, the command that runs, and the settings and pages with the details. Start with the first one: most of the others add a few lines to it.</p>
+
+<div class="cards uc-index">
+  <a class="card" href="#review"><b>1 · Review every merge request</b><span>Inline comments and one overview note on every push.</span></a>
+  <a class="card" href="#gate"><b>2 · Block merges on serious findings</b><span>Fail the pipeline when something high or critical is found.</span></a>
+  <a class="card" href="#local"><b>3 · Review before you push</b><span>In the terminal or a git hook. No GitLab needed.</span></a>
+  <a class="card" href="#mr-fix"><b>4 · Fix image CVEs inside the MR</b><span>Scan the ECR image and push the dependency fix into the branch.</span></a>
+  <a class="card" href="#nightly"><b>5 · Nightly fix merge request</b><span>Keep the default branch patched without anyone opening an MR.</span></a>
+  <a class="card" href="#cve-report"><b>6 · Report CVEs without changing code</b><span>Scan mode, freshness and which dependency brings each CVE.</span></a>
+  <a class="card" href="#threads"><b>7 · Make sure reviewer comments are addressed</b><span>Check people's open threads against the current code.</span></a>
+  <a class="card" href="#tickets"><b>8 · Check the change against its ticket</b><span>GitLab issues and Jira tickets go into the review.</span></a>
+  <a class="card" href="#guidelines"><b>9 · Enforce your team's rules</b><span>Your guidelines, cited in comments; regex rules with no LLM call.</span></a>
+  <a class="card" href="#alerts"><b>10 · Alert Slack or Teams</b><span>One message per new critical finding or CVE, plus a nightly digest.</span></a>
+</div>
+
+<div class="callout"><p><b>Before any of these:</b> mirror the mrsentry repository into your GitLab (for example <code>platform/mrsentry</code>), build its Docker image there, and add two masked CI/CD variables: <code>GITLAB_TOKEN</code> (a bot token with <code>api</code> + <code>write_repository</code>, role Developer) and the key for one LLM. See <a href="gitlab-ci.html#setup">GitLab pipelines</a> and <a href="llm.html">LLM providers</a>. The examples use <code>registry.example.com</code> and <code>gitlab.example.com</code>; swap in yours.</p></div>
+
+{# ------------------------------------------------------------------------------------------------ 1 #}
+<section class="uc" id="review">
+<h2>1 · Review every merge request</h2>
+<p class="uc-when"><b>Use it when</b> you want every merge request reviewed by an AI that has read the whole repository, with comments on the exact lines and one summary note that updates in place.</p>
+{{ flow([
+  [("when", "MR opened or updated", "every push to the branch")],
+  [("job", "mrsentry:review", "from the CI template")],
+  [("run", "mrsentry run mr", "clone, gather context, review, critic pass")],
+  [("out", "Inline comments", "on the changed lines, with suggestions"), ("out", "Overview note", "verdict, reviewer guide, counts"), ("out", "MR labels", "mrsentry::<verdict>")],
+], "A merge request push starts the mrsentry:review job, which runs mrsentry run mr and posts inline comments, an overview note and labels.") }}
+<h3>Pipeline</h3>
+<pre><code><span class="c"># .gitlab-ci.yml of the project you want reviewed</span>
+include:
+  - project: platform/mrsentry                 <span class="c"># your copy of mrsentry</span>
+    ref: v0.1.0
+    file: templates/ci/mrsentry.gitlab-ci.yml
+
+variables:
+  MRSENTRY_IMAGE: registry.example.com/platform/mrsentry:slim   <span class="c"># review needs only slim</span>
+
+<span class="c"># what the template adds (simplified):</span>
+<span class="c"># mrsentry:review:</span>
+<span class="c">#   rules:  merge request pipelines only</span>
+<span class="c">#   script: mrsentry run mr</span>
+<span class="c">#   artifacts: mrsentry-out/ (report, code quality, dotenv)</span></code></pre>
+<h3>Command</h3>
+<pre><code>mrsentry run mr                                      <span class="c"># in CI: project, MR and token come from CI variables</span>
+mrsentry review --mr-url https://gitlab.example.com/group/app/-/merge_requests/42 --dry-run
+                                                     <span class="c"># from a laptop: review one MR, post nothing</span></code></pre>
+<p>Re-runs never duplicate comments. Threads whose problem is fixed are resolved, and only files that changed since the last run are reviewed again.</p>
+{{ refs(cmds=["run mr", "review"],
+        keys=["review.min_severity", "review.max_inline_comments", "review.categories", "review.exclude", "review.guide", "review.describe", "labels.enabled", "llm.max_cost_usd_per_run"],
+        docs=[("review.html", "AI code review"), ("how-it-works.html#mr", "How the MR pipeline works"), ("gitlab-ci.html#jobs", "The CI jobs")]) }}
+</section>
+
+{# ------------------------------------------------------------------------------------------------ 2 #}
+<section class="uc" id="gate">
+<h2>2 · Block merges on serious findings</h2>
+<p class="uc-when"><b>Use it when</b> a high or critical finding should stop the merge, not just leave a comment.</p>
+{{ flow([
+  [("when", "MR pipeline", "use case 1")],
+  [("run", "mrsentry run mr", "with output.fail_on: high")],
+  [("out", "Exit 1", "a finding or CVE is high or critical"), ("out", "Exit 0", "nothing at or above the bar")],
+  [("ext", "Pipeline fails", "\"Pipelines must succeed\" blocks the merge"), ("ext", "Pipeline passes", "the merge is allowed")],
+], "mrsentry run mr exits 1 when a finding is high or worse; the failed pipeline blocks the merge.") }}
+<h3>Pipeline</h3>
+<pre><code>include:
+  - project: platform/mrsentry
+    ref: v0.1.0
+    file: templates/ci/mrsentry.gitlab-ci.yml
+
+variables:
+  MRSENTRY_OUTPUT__FAIL_ON: high               <span class="c"># exit 1 at high or critical (findings and image CVEs)</span>
+
+mrsentry:review:
+  allow_failure:                               <span class="c"># the template allows every failure; narrow it</span>
+    exit_codes: [2, 6]                         <span class="c"># MR head moved, LLM outage: don't block on those</span></code></pre>
+<p>Then turn on <b>Settings › Merge requests › Pipelines must succeed</b>. Exit codes are listed in <a href="troubleshooting.html#exit-codes">Troubleshooting</a>.</p>
+<h3>Command</h3>
+<pre><code>mrsentry run mr --fail-on high
+mrsentry review --mr-url https://gitlab.example.com/group/app/-/merge_requests/42 --dry-run --fail-on high; echo $?</code></pre>
+{{ refs(cmds=["run mr", "review"],
+        keys=["output.fail_on", "review.min_severity", "review.min_confidence"],
+        docs=[("troubleshooting.html#exit-codes", "Exit codes"), ("review.html#verification", "How findings are verified")]) }}
+</section>
+
+{# ------------------------------------------------------------------------------------------------ 3 #}
+<section class="uc" id="local">
+<h2>3 · Review before you push</h2>
+<p class="uc-when"><b>Use it when</b> developers want feedback in the terminal before they open a merge request. Only LLM credentials are needed; no GitLab token.</p>
+{{ flow([
+  [("you", "git push", "or git commit")],
+  [("job", "pre-push hook", "installed by mrsentry hook install")],
+  [("run", "mrsentry review --local", "branch vs origin/main")],
+  [("out", "Findings in the terminal", "file:line, severity, possible fix"), ("out", "Push blocked", "only on high or worse")],
+], "git push runs a pre-push hook that calls mrsentry review --local and blocks only on serious findings.") }}
+<h3>Setup</h3>
+<p>No pipeline: this runs on the developer's machine. Install the <a href="installation.html#binary">standalone binary</a>, export one LLM key, then:</p>
+<pre><code>mrsentry review --local                      <span class="c"># commits, uncommitted edits and new files vs origin/main</span>
+mrsentry review --local --staged             <span class="c"># only what you're about to commit</span>
+mrsentry review --local --format json        <span class="c"># for editors and scripts (also: markdown)</span>
+mrsentry hook install                        <span class="c"># pre-push hook, blocks on high or worse</span>
+mrsentry hook install --type pre-commit --fail-on critical
+git push --no-verify                         <span class="c"># skip the hook once</span></code></pre>
+<p>The hook blocks only when findings reach <code>--fail-on</code>. If the review itself can't run, for example when you're offline, it prints why and lets the push through.</p>
+{{ refs(cmds=["review", "hook install", "hook uninstall"],
+        keys=["review.include", "review.exclude", "review.guidelines", "review.secrets"],
+        docs=[("review.html#local", "Local review"), ("installation.html", "Installation")]) }}
+</section>
+
+{# ------------------------------------------------------------------------------------------------ 4 #}
+<section class="uc" id="mr-fix">
+<h2>4 · Fix image CVEs inside the merge request</h2>
+<p class="uc-when"><b>Use it when</b> the service ships as an Amazon ECR image, and each merge request should show its High/Critical CVEs and get the dependency upgrade pushed into its branch.</p>
+{{ flow([
+  [("when", "MR pipeline", "use case 1")],
+  [("run", "mrsentry run mr --image …", "review + ECR scan, CVE → dependency")],
+  [("out", "CVE table in the overview", "with the path to each package"), ("out", "fix-pipeline.yml", "only when something is fixable")],
+  [("job", "mrsentry:fix", "child pipeline: mrsentry fix --mode existing-mr")],
+  [("out", "Commit on the MR branch", "upgrade verified with your build")],
+], "The review job also scans the image, maps CVEs to dependencies, and generates a child pipeline that commits the upgrade to the merge request branch.") }}
+<h3>Pipeline</h3>
+<pre><code>include:
+  - project: platform/mrsentry
+    ref: v0.1.0
+    file: templates/ci/mrsentry.gitlab-ci.yml
+
+variables:
+  MRSENTRY_IMAGE: registry.example.com/platform/mrsentry:full          <span class="c"># fixes need build toolchains</span>
+  MRSENTRY_ECR_IMAGE: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/orders-service
+  MRSENTRY_AWS_ROLE_ARN: arn:aws:iam::123456789012:role/mrsentry-ci     <span class="c"># GitLab OIDC → AWS, no stored keys</span>
+  MRSENTRY_FIX_WHEN: manual                                            <span class="c"># someone clicks first (default: on_success)</span>
+
+<span class="c"># what the template runs (simplified):</span>
+<span class="c"># mrsentry:review → mrsentry run mr --image $MRSENTRY_ECR_IMAGE      writes mrsentry-out/fix-pipeline.yml</span>
+<span class="c"># mrsentry:fix    → trigger: include: artifact fix-pipeline.yml     runs mrsentry fix --mode existing-mr</span></code></pre>
+<h3>Commands</h3>
+<pre><code>mrsentry run mr --image 123456789012.dkr.ecr.eu-west-1.amazonaws.com/orders-service
+mrsentry fix --mode existing-mr --scan-report mrsentry-out/mrsentry-report.json   <span class="c"># what the child job runs</span>
+mrsentry fix --image orders-service --mode existing-mr --mr-url https://gitlab.example.com/group/app/-/merge_requests/42 --dry-run</code></pre>
+<p>The fix prefers bumping the direct parent dependency, and falls back to pinning the transitive one. It is verified with your build command, and the bot's own commit doesn't trigger another fix. If the MR comes from a fork, which the bot can't push to, mrsentry posts the patch as a comment for the author instead.</p>
+{{ refs(cmds=["run mr", "fix", "scan"],
+        keys=["ecr.image", "ecr.min_severity", "ecr.on_stale", "ecr.freshness_max_age", "fix.strategy", "fix.allow_major_upgrades", "fix.verify", "fix.allow_llm_repair"],
+        docs=[("ecr.html", "ECR scanning"), ("fixing.html", "Vulnerability fixing"), ("gitlab-ci.html#child", "The child fix pipeline"), ("gitlab-ci.html#oidc", "AWS access with OIDC")]) }}
+</section>
+
+{# ------------------------------------------------------------------------------------------------ 5 #}
+<section class="uc" id="nightly">
+<h2>5 · Nightly fix merge request</h2>
+<p class="uc-when"><b>Use it when</b> CVEs published after a release should still get fixed on the default branch, even when nobody opens a merge request.</p>
+{{ flow([
+  [("when", "Pipeline schedule", "e.g. 03:00 on main")],
+  [("job", "mrsentry:scheduled-fix", "from the CI template")],
+  [("run", "mrsentry run scheduled", "scan the newest image, no code review")],
+  [("out", "One fix MR", "opened, or refreshed if it exists"), ("out", "Slack/Teams digest", "if a webhook is set")],
+], "A pipeline schedule runs mrsentry run scheduled, which scans the newest image and opens or refreshes one fix merge request.") }}
+<h3>Pipeline</h3>
+<pre><code>include:
+  - project: platform/mrsentry
+    ref: v0.1.0
+    file: templates/ci/mrsentry.gitlab-ci.yml
+
+variables:
+  MRSENTRY_IMAGE: registry.example.com/platform/mrsentry:full
+  MRSENTRY_ECR_IMAGE: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/orders-service
+  MRSENTRY_AWS_ROLE_ARN: arn:aws:iam::123456789012:role/mrsentry-ci
+
+<span class="c"># then: Build › Pipeline schedules › New schedule, e.g. "0 3 * * *" on main.</span>
+<span class="c"># The template's mrsentry:scheduled-fix job runs only in scheduled pipelines:</span>
+<span class="c">#   script: mrsentry run scheduled --image "$MRSENTRY_ECR_IMAGE"</span></code></pre>
+<h3>Command</h3>
+<pre><code>mrsentry run scheduled --image 123456789012.dkr.ecr.eu-west-1.amazonaws.com/orders-service
+mrsentry run scheduled --image orders-service --dry-run       <span class="c"># show the plan, open nothing</span></code></pre>
+<p>A later run with the same CVEs updates the existing fix MR instead of opening another. When the CVEs change, the new fix MR replaces the old one, which is closed with a link to it.</p>
+{{ refs(cmds=["run scheduled"],
+        keys=["ecr.tag_strategy", "fix.target_branch", "fix.branch_prefix", "fix.draft_mr", "fix.labels", "notify.scheduled"],
+        docs=[("how-it-works.html#scheduled", "How the scheduled pipeline works"), ("fixing.html#delivery", "How fixes are delivered")]) }}
+</section>
+
+{# ------------------------------------------------------------------------------------------------ 6 #}
+<section class="uc" id="cve-report">
+<h2>6 · Report CVEs without changing code</h2>
+<p class="uc-when"><b>Use it when</b> you want the CVE picture for an image, such as for an audit or a release check: how ECR scans it, whether the results are fresh, and which dependency brings in each CVE. No commits, no MRs.</p>
+{{ flow([
+  [("when", "Push to main", "or run it by hand")],
+  [("run", "mrsentry ecr status", "basic/enhanced, on-push/continuous"), ("run", "mrsentry scan", "findings + dependency paths")],
+  [("ext", "Amazon ECR", "rescan, or Trivy/Grype when stale")],
+  [("out", "mrsentry-out/ report", "JSON, Markdown, SARIF"), ("out", "Exit 1", "with --fail-on critical")],
+], "mrsentry ecr status and mrsentry scan read the ECR scan configuration and findings and write a report, optionally failing on critical CVEs.") }}
+<h3>Pipeline</h3>
+<pre><code>include:
+  - project: platform/mrsentry
+    ref: v0.1.0
+    file: templates/ci/mrsentry.gitlab-ci.yml
+
+variables:
+  MRSENTRY_ECR_IMAGE: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/orders-service
+  MRSENTRY_AWS_ROLE_ARN: arn:aws:iam::123456789012:role/mrsentry-ci
+  MRSENTRY_SCHEDULED_FIX: "false"              <span class="c"># reporting only: no nightly fix MR</span>
+  MRSENTRY_DISABLE_REVIEW: "true"              <span class="c"># and no MR review or MR fix, unless you also want use case 1</span>
+
+mrsentry:cve-report:
+  extends: .mrsentry:base                      <span class="c"># image, AWS OIDC and artifacts from the template</span>
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - mrsentry ecr status --image "$MRSENTRY_ECR_IMAGE"
+    - mrsentry scan --image "$MRSENTRY_ECR_IMAGE" --fail-on critical</code></pre>
+<h3>Commands</h3>
+<pre><code>mrsentry ecr status --image orders-service           <span class="c"># scan type, frequency, last scan, freshness verdict</span>
+mrsentry scan --image orders-service:1.4.2 --repo-path . --on-stale local --fail-on critical</code></pre>
+{{ refs(cmds=["ecr status", "scan"],
+        keys=["ecr.min_severity", "ecr.freshness_max_age", "ecr.on_stale", "ecr.local_scanner", "ecr.ignore", "output.formats"],
+        docs=[("ecr.html#detection", "Scan mode detection"), ("ecr.html#freshness", "Freshness and rescans"), ("ecr.html#ignore", "Ignoring a CVE"), ("troubleshooting.html#outputs", "Output files")]) }}
+</section>
+
+{# ------------------------------------------------------------------------------------------------ 7 #}
+<section class="uc" id="threads">
+<h2>7 · Make sure reviewer comments are addressed</h2>
+<p class="uc-when"><b>Use it when</b> you want to know, before merging, whether each open comment from a person has actually been dealt with in the code.</p>
+{{ flow([
+  [("when", "MR pipeline", "or a re-run after replying")],
+  [("run", "mrsentry threads", "gate job: reads the MR, posts nothing"), ("run", "mrsentry run mr", "with review.human_threads: report")],
+  [("ext", "Each open thread", "code then vs. code now, one LLM check")],
+  [("out", "Job log + exit 1", "if any thread isn't addressed"), ("out", "Overview section", "addressed / not addressed, with links")],
+], "Open reviewer threads are checked against the current code, either by the mrsentry threads gate job, which exits 1 on an unaddressed thread, or by the review, which lists them in the overview note.") }}
+<h3>Pipeline</h3>
+<pre><code><span class="c"># a) as part of the review: report them in the overview note</span>
+variables:
+  MRSENTRY_REVIEW__HUMAN_THREADS: report       <span class="c"># or fail: also exit 1</span>
+
+<span class="c"># b) or as its own gate job, which you can re-run after replying</span>
+mrsentry:threads:
+  extends: .mrsentry:base
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    - mrsentry threads                          <span class="c"># prints each thread's status; posts nothing</span>
+  allow_failure: false</code></pre>
+<h3>Command</h3>
+<pre><code>mrsentry threads                                       <span class="c"># in CI</span>
+mrsentry threads --mr-url https://gitlab.example.com/group/app/-/merge_requests/42</code></pre>
+<p>mrsentry never resolves people's threads; it only reports on them. Its own threads are handled separately: it resolves them when the finding is fixed, and replies when someone answers (<code>review.replies</code>).</p>
+{{ refs(cmds=["threads"],
+        keys=["review.human_threads", "review.max_human_threads", "review.replies"],
+        docs=[("review.html#reviewer-threads", "Reviewer threads"), ("review.html#replies", "Replies to mrsentry comments")]) }}
+</section>
+
+{# ------------------------------------------------------------------------------------------------ 8 #}
+<section class="uc" id="tickets">
+<h2>8 · Check the change against its ticket</h2>
+<p class="uc-when"><b>Use it when</b> merge requests implement GitLab issues or Jira tickets, and the review should say where the change misses or contradicts what was asked.</p>
+{{ flow([
+  [("when", "MR mentions a ticket", "Closes #12, branch 12-add-login, or PROJ-123")],
+  [("ext", "GitLab issue / Jira", "title, description, chosen fields")],
+  [("run", "mrsentry run mr", "the ticket goes into the review prompt")],
+  [("out", "Findings", "\"the ticket asks for X; this doesn't do it\"")],
+], "The issues an MR closes and the Jira tickets it names are fetched and given to the reviewer, which reports where the change misses the ask.") }}
+<h3>Pipeline</h3>
+<pre><code>variables:
+  JIRA_URL: https://jira.example.com
+  MRSENTRY_ISSUES__JIRA_PROJECTS: '["PROJ","OPS"]'     <span class="c"># only look up these keys (lists are JSON)</span>
+<span class="c"># masked CI/CD variables:</span>
+<span class="c">#   JIRA_API_TOKEN    Jira Server/DC: a personal access token</span>
+<span class="c">#   JIRA_USER         Jira Cloud only: the account email, used with an API token</span></code></pre>
+<p>GitLab issues need nothing extra. They are on by default and use the same token as the review.</p>
+<h3>Command</h3>
+<pre><code>mrsentry run mr          <span class="c"># linked issues are part of every review</span></code></pre>
+{{ refs(cmds=["run mr", "review"],
+        keys=["issues.enabled", "issues.gitlab", "issues.jira_url", "issues.jira_projects", "issues.jira_user_env", "issues.jira_token_env", "issues.jira_fields", "issues.max_chars"],
+        docs=[("review.html#context", "What context the reviewer gets"), ("security.html#data", "What data leaves your network")]) }}
+</section>
+
+{# ------------------------------------------------------------------------------------------------ 9 #}
+<section class="uc" id="guidelines">
+<h2>9 · Enforce your team's rules</h2>
+<p class="uc-when"><b>Use it when</b> your team has security rules or conventions the reviewer should apply and cite, some of them simple enough to catch with a regular expression.</p>
+{{ flow([
+  [("you", ".mrsentry/guidelines.yml", "rules with id, severity, bad/good")],
+  [("run", "mrsentry run mr", "rules go into the review; patterns run on added lines")],
+  [("out", "Comments cite the rule", "e.g. ACME-SQL-01"), ("out", "Pattern hits", "reported with no LLM call")],
+], "Team guidelines from the repository are applied in every review; findings cite the rule id, and pattern rules match without an LLM call.") }}
+<h3>Pipeline</h3>
+<pre><code><span class="c"># .mrsentry/guidelines.yml in the reviewed repository</span>
+- id: ACME-SQL-01
+  title: Use the query builder for dynamic SQL
+  severity: high
+  category: security
+  files: ["src/**/*.py"]
+  description: Raw SQL strings with interpolation are forbidden; use db.query().where(...).
+  bad: cur.execute(f"SELECT * FROM t WHERE id = {id}")
+  good: db.query(T).where(T.id == id)
+
+<span class="c"># .gitlab-ci.yml: test the rules whenever they change</span>
+mrsentry:guidelines:
+  image: registry.example.com/platform/mrsentry:slim
+  rules:
+    - changes: [.mrsentry/guidelines.yml]
+  script:
+    - mrsentry guidelines test                 <span class="c"># each pattern matches its bad example, not its good one</span></code></pre>
+<h3>Command</h3>
+<pre><code>mrsentry guidelines test --repo-dir .</code></pre>
+{{ refs(cmds=["guidelines test", "run mr"],
+        keys=["review.guidelines", "review.extra_instructions", "review.language", "review.feedback.enabled"],
+        docs=[("review.html#guidelines", "Guidelines and pattern rules"), ("review.html#repo-config", "Per-repository settings"), ("review.html#feedback", "Learning from 👍/👎")]) }}
+</section>
+
+{# ------------------------------------------------------------------------------------------------ 10 #}
+<section class="uc" id="alerts">
+<h2>10 · Alert Slack or Teams</h2>
+<p class="uc-when"><b>Use it when</b> the security or on-call team should hear about a critical finding or CVE as soon as it appears, without watching merge requests.</p>
+{{ flow([
+  [("run", "mrsentry run mr", "every MR"), ("run", "mrsentry run scheduled", "every night")],
+  [("out", "New critical finding or CVE", "at or above notify.min_severity")],
+  [("ext", "Slack / Teams / webhook", "one message per new item, nightly digest")],
+], "Reviews and scheduled scans send one webhook message per new critical finding or CVE, and the nightly run sends a digest.") }}
+<h3>Pipeline</h3>
+<pre><code><span class="c"># masked CI/CD variable (on the project or its group):</span>
+<span class="c">#   MRSENTRY_NOTIFY_WEBHOOK   https://hooks.slack.com/services/…   or a Teams Workflows URL</span>
+variables:
+  MRSENTRY_NOTIFY__MIN_SEVERITY: high          <span class="c"># default: critical</span></code></pre>
+<h3>Command</h3>
+<pre><code>mrsentry run mr          <span class="c"># and mrsentry run scheduled: alerts go out when the webhook is set</span></code></pre>
+<p>Messages carry titles, file locations and CVE ids, never code or secret values. Each item is sent once; what was already sent is remembered in the overview note.</p>
+{{ refs(cmds=["run mr", "run scheduled"],
+        keys=["notify.webhook_env", "notify.min_severity", "notify.review", "notify.scheduled"],
+        docs=[("review.html#labels", "Labels, alerts and descriptions"), ("security.html#secrets", "How secrets are kept out")]) }}
+</section>
+
+<h2 id="combine">Combining them</h2>
+<p>The use cases stack: one <code>include:</code> and a handful of variables turn on several at once. A common setup for a service team is 1 + 2 + 4 + 5 + 10: review every MR, block on high, fix CVEs in the MR and nightly, and alert on critical. <a href="features.html">All features</a> shows every switch on one map, and the <a href="configuration.html">configuration reference</a> lists all of them with their CI variable names.</p>
+{% endblock %}

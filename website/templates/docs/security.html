@@ -18,7 +18,7 @@
 
 <h2 id="secrets">Credentials never reach subprocesses</h2>
 <p>Builds, lockfile tools, scanners and agent shell commands run with a <b>scrubbed environment</b>. Variables whose names look like secrets (<code>TOKEN</code>, <code>SECRET</code>, <code>PASSWORD</code>, <code>KEY</code>, <code>AWS_</code>, <code>AZURE_</code>, <code>GITLAB</code>, provider names and so on) are removed.</p>
-<p>GitLab and AWS credentials are <b>hard-denied</b>, even if someone lists them in <code>fix.build_env_passthrough</code>. That covers <code>MRSENTRY_GITLAB_TOKEN</code>, <code>GITLAB_TOKEN</code>, the variable named in <code>gitlab.token_env</code>, <code>CI_JOB_TOKEN</code>, CI JWTs and ID tokens, the AWS keys, the session token and the web-identity token file.</p>
+<p>GitLab and AWS credentials are <b>hard-denied</b>, even if someone lists them in <code>fix.build_env_passthrough</code>. That covers <code>MRSENTRY_GITLAB_TOKEN</code>, <code>GITLAB_TOKEN</code>, the variable named in <code>gitlab.token_env</code>, <code>CI_JOB_TOKEN</code>, CI JWTs and ID tokens, the AWS keys, the session token and the web-identity token file. The Jira token (<code>issues.jira_token_env</code>) and the webhook URL (<code>notify.webhook_env</code>) are treated the same way.</p>
 <p>The passthrough list exists for registry credentials that builds legitimately need, such as <code>NEXUS_PASSWORD</code> for <code>settings.xml</code> or <code>NPM_TOKEN</code> for <code>.npmrc</code>.</p>
 
 <h2 id="redaction">Secrets are redacted before the model</h2>
@@ -31,11 +31,11 @@
 <p>A repository's <code>.mrsentry.yml</code> comes from the MR branch, so whoever opens the MR controls it. mrsentry accepts only behaviour keys from it:</p>
 <div class="table-wrap"><table>
   <tr><th>Section</th><th>Allowed keys</th></tr>
-  <tr><td><code>review</code></td><td>categories, min_severity, min_confidence, max_inline_comments, include, exclude, guidelines, extra_instructions, language, suggestions, skip_draft_mr, post_lgtm</td></tr>
-  <tr><td><code>ecr</code></td><td>min_severity, ignore, include_os_packages</td></tr>
-  <tr><td><code>fix</code></td><td>strategy, allow_major_upgrades, labels, draft_mr</td></tr>
+  {% for section, keys in repo_trusted.items() %}
+  <tr><td><code>{{ section }}</code></td><td>{% for k in keys %}<a href="configuration.html#{{ section }}.{{ k }}"><code>{{ k }}</code></a>{{ ", " if not loop.last }}{% endfor %}</td></tr>
+  {% endfor %}
 </table></div>
-<p>LLM endpoints and keys, GitLab settings, verify commands, shell allowlists, environment passthrough and cost limits are ignored with a warning. A malicious MR therefore can't send your code to its own endpoint or run its own commands as "verification".</p>
+<p>This list is generated from the code. Everything else is ignored with a warning: LLM endpoints and keys, GitLab settings, verify commands, shell allowlists, environment passthrough, cost limits, and the gates and outputs an MR author could use to get around a check, such as <code>review.secrets</code>, <code>review.human_threads</code>, <code>output.fail_on</code>, Jira and webhook settings. A malicious MR therefore can't send your code to its own endpoint or run its own commands as "verification".</p>
 
 <h2 id="git-safety">Non-destructive by default</h2>
 <ul>
@@ -48,7 +48,11 @@
 <h2 id="data">Data handling</h2>
 <ul>
   <li>Code is sent only to the LLM profiles you configure. Choose Bedrock, Azure OpenAI or a self-hosted model to keep it inside your cloud.</li>
+  <li>The text of linked GitLab issues and Jira tickets (title, description and any <code>issues.jira_fields</code>, capped at <code>issues.max_chars</code>) goes to the same LLM, after redaction. Turn it off with <code>issues.enabled: false</code>.</li>
+  <li>Slack and Teams messages hold titles, file locations and CVE ids, never code or secret values.</li>
+  <li>What mrsentry learns from 👍/👎 is read from GitLab each run. Nothing is stored anywhere else.</li>
   <li>LLM transcripts are stored only when you set <code>output.save_llm_transcripts: true</code>.</li>
   <li><code>mrsentry config show</code> redacts secrets.</li>
+  <li>Every release bundle comes with a <code>.sha256</code> file, and the installer refuses a download whose checksum doesn't match.</li>
 </ul>
 {% endblock %}

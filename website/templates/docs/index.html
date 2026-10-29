@@ -28,7 +28,7 @@ sh mrsentry/install.sh</code></pre>
     <p>If your company already keeps the token under a different variable name, point mrsentry at it with <code>gitlab.token_env</code>. See <a href="gitlab-ci.html#token">GitLab token</a>.</p>
   </li>
   <li><b>Give it an LLM</b>
-    <p>The default profile is Anthropic's Claude. Any LiteLLM model string works:</p>
+    <p>The default profile is Anthropic's Claude. With <code>AZURE_OPENAI_API_ENDPOINT</code>, <code>AZURE_OPENAI_API_KEY</code> and <code>AZURE_OPENAI_API_DEPLOYMENT_NAME</code> set, it uses Azure OpenAI instead, with no other setup. Any LiteLLM model string works:</p>
     <pre><code>export ANTHROPIC_API_KEY=sk-ant-xxxx
 # or: --model azure/my-deployment, bedrock/…, openai/gpt-4.1, litellm_proxy/…</code></pre>
     <p>Recipes for every provider are in <a href="llm.html">LLM providers</a>.</p>
@@ -43,10 +43,11 @@ sh mrsentry/install.sh</code></pre>
   </li>
 </ol>
 
-<div class="callout ok"><p><b>Then automate it.</b> Add one <code>include:</code> to your <code>.gitlab-ci.yml</code> and every merge request gets reviewed. Fixes and scheduled fix MRs are optional. See <a href="gitlab-ci.html">GitLab pipelines</a>.</p></div>
+<div class="callout ok"><p><b>Then automate it.</b> Add one <code>include:</code> to your <code>.gitlab-ci.yml</code> and every merge request gets reviewed. Fixes and scheduled fix MRs are optional. See <a href="use-cases.html">Use cases</a> for ready-made setups, and <a href="gitlab-ci.html">GitLab pipelines</a> for the details.</p></div>
 
 <h2 id="next">Where to go next</h2>
 <div class="cards">
+  <a class="card" href="use-cases.html"><b>Use cases</b><span>Ten setups, each with pipeline code and the command it runs.</span></a>
   <a class="card" href="features.html"><b>All features</b><span>One map of everything, with the switch for each.</span></a>
   <a class="card" href="how-it-works.html"><b>How it works</b><span>Both pipelines, step by step.</span></a>
   <a class="card" href="review.html"><b>AI code review</b><span>Context, tools, verification, guidelines.</span></a>

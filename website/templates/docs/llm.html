@@ -11,7 +11,7 @@
 <div class="table-wrap"><table>
   <tr><th>Concept</th><th>Config</th><th>Meaning</th></tr>
   <tr><td>Profile</td><td><code>llm.profiles.&lt;name&gt;</code></td><td>A model and how to reach it: <code>model</code>, <code>api_base</code>, <code>api_key_env</code>, <code>api_version</code>, <code>aws_region</code>, <code>temperature</code>, <code>max_tokens</code>, <code>timeout_s</code>, <code>extra</code>.</td></tr>
-  <tr><td>Role</td><td><code>llm.roles</code></td><td>Which profile each task uses: <code>review</code> (main pass), <code>summarize</code> (critic pass), <code>fix_repair</code> (repairing a build broken by an upgrade).</td></tr>
+  <tr><td>Role</td><td><code>llm.roles</code></td><td>Which profile each task uses: <code>review</code> (main pass), <code>summarize</code> (critic pass, reviewer guide and description, replies, reviewer-thread checks: smaller calls, so a cheaper model often works), <code>fix_repair</code> (repairing a build broken by an upgrade).</td></tr>
   <tr><td>Fallbacks</td><td><code>llm.fallbacks</code></td><td>Profiles tried in order when a call fails after its retries.</td></tr>
   <tr><td>Limits</td><td><code>llm.max_cost_usd_per_run</code>, <code>llm.input_token_budget</code>, <code>llm.max_retries</code></td><td>Stops further calls once estimated cost or input tokens exceed the limit. Transient errors such as 429 or 5xx are retried with backoff.</td></tr>
 </table></div>

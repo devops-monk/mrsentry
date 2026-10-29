@@ -1,0 +1,24 @@
+{# Use-case building blocks. cfg() and cmd() come from build.py and fail the build on unknown keys/commands. #}
+{% set KINDS = {"when": "Trigger", "you": "You", "job": "CI job", "run": "mrsentry", "ext": "Service", "out": "Result"} %}
+
+{# cols: list of columns; each column is a list of (kind, title, sub) nodes stacked top to bottom #}
+{% macro flow(cols, label) %}
+<figure class="ucflow{% if cols|length > 4 %} many{% endif %}" role="img" aria-label="{{ label }}">
+  {% for col in cols %}
+  <div class="uc-col">
+    {% for kind, title, sub in col %}
+    <div class="uc-node {{ kind }}"><span class="uc-kind">{{ KINDS[kind] }}</span><b>{{ title }}</b>{% if sub %}<small>{{ sub }}</small>{% endif %}</div>
+    {% endfor %}
+  </div>
+  {% if not loop.last %}<div class="uc-arrow" aria-hidden="true"></div>{% endif %}
+  {% endfor %}
+</figure>
+{% endmacro %}
+
+{% macro refs(cmds=[], keys=[], docs=[]) %}
+<div class="uc-refs">
+  {% if cmds %}<div><span>Commands</span><p>{% for c in cmds %}{% set x = cmd(c) %}<a href="cli.html#{{ x.id }}"><code>{{ x.name }}</code></a>{% endfor %}</p></div>{% endif %}
+  {% if keys %}<div><span>Settings</span><p>{% for k in keys %}{% set x = cfg(k) %}<a href="configuration.html#{{ x.key }}" title="CI variable: {{ x.env }}"><code>{{ x.key }}</code></a>{% endfor %}</p></div>{% endif %}
+  {% if docs %}<div><span>Read more</span><p>{% for href, title in docs %}<a href="{{ href }}">{{ title }}</a>{% endfor %}</p></div>{% endif %}
+</div>
+{% endmacro %}

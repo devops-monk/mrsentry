@@ -67,7 +67,7 @@ mrsentry:review:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $MRSENTRY_DISABLE_REVIEW != "true"
   script:
     - mrsentry run mr ${MRSENTRY_ECR_IMAGE:+--image "$MRSENTRY_ECR_IMAGE"} --child-image "$MRSENTRY_IMAGE" --fix-when "$MRSENTRY_FIX_WHEN"
-  allow_failure: true                    # set output.fail_on + allow_failure:false to block merges
+  allow_failure: true                    # to block merges: MRSENTRY_OUTPUT__FAIL_ON: high + allow_failure: {exit_codes: [2, 6]}
 
 mrsentry:fix:
   stage: test

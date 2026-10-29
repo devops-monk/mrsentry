@@ -1,6 +1,6 @@
 {% extends "doc.html" %}
 {% block title %}CLI reference · mrsentry{% endblock %}
-{% block description %}Every mrsentry command and flag: review, scan, fix, run mr, run scheduled, ecr status, doctor, clear, config.{% endblock %}
+{% block description %}Every mrsentry command and flag: review (including --local), run mr, run scheduled, threads, scan, fix, ecr status, guidelines, hook, doctor, clear, config.{% endblock %}
 {% block content %}
 <h1>CLI reference</h1>
 <p class="lead">Every command and option, generated from the CLI itself. Run <code>mrsentry &lt;command&gt; --help</code> for the same information in your terminal.</p>
@@ -40,9 +40,20 @@ mrsentry ecr status --image orders-service
 <span class="c"># scan and map without fixing (writes mrsentry-out/)</span>
 mrsentry scan --image orders-service:1.14.2 --repo-path .
 
+<span class="c"># review your branch before pushing, and install a pre-push hook</span>
+mrsentry review --local --fail-on high
+mrsentry hook install
+
+<span class="c"># are people's review comments addressed? (exit 1 if not)</span>
+mrsentry threads --mr-url https://gitlab.example.com/group/app/-/merge_requests/42
+
+<span class="c"># check your team's pattern rules against their own examples</span>
+mrsentry guidelines test
+
 <span class="c"># remove every mrsentry comment from an MR</span>
 mrsentry clear --mr-url https://gitlab.example.com/group/app/-/merge_requests/42
 
 <span class="c"># keep the README parameter table in sync (used by the project's CI)</span>
 mrsentry config docs --readme README.md --check</code></pre>
+<p>Complete pipeline setups for each of these are in <a href="use-cases.html">Use cases</a>.</p>
 {% endblock %}

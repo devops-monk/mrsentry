@@ -5,7 +5,7 @@
 {% block main_class %}wide{% endblock %}
 {% block content %}
 <h1>How it works</h1>
-<p class="lead">mrsentry runs as a job in your GitLab pipelines. Merge request pipelines review the change and fix it. Scheduled pipelines just fix.</p>
+<p class="lead">mrsentry runs as a job in your GitLab pipelines. Merge request pipelines review the change and fix it. Scheduled pipelines just fix. For ready-made setups, see <a href="use-cases.html">Use cases</a>.</p>
 
 <div class="pair">
   <a class="pipe-card" href="#mr">
@@ -46,9 +46,12 @@
   {% endcall %}
   {% call step(4, "sparkle", "i-purple", "Review the change", "Reviews risky files first, checks claims with repository tools, and drops anything it can't back with evidence.", "AI") %}
     <ul>
+      <li>Secret detection and your regex pattern rules run first, with no LLM call. Secrets are redacted before anything reaches the model.</li>
+      <li>The model also gets the GitLab issues and Jira tickets the MR implements, and the kinds of comment your team keeps rejecting.</li>
       <li>Auth, crypto, SQL, payment and I/O code goes first, then the largest changes.</li>
       <li>The model can read files, grep and look up symbols, all read-only.</li>
       <li>Each finding must quote the real line. A critic pass removes noise and duplicates.</li>
+      <li>One more call writes the reviewer guide, and drafts a description when the MR has none.</li>
     </ul>
     <p><a href="review.html">AI code review</a> covers every step.</p>
   {% endcall %}
@@ -56,6 +59,8 @@
     <ul>
       <li>A comment GitLab can't place inline falls back to a file comment, then to the overview.</li>
       <li>Threads whose issue is gone are resolved. The overview is edited in place, never reposted.</li>
+      <li>Replies people left in mrsentry threads get an answer, and the bot concedes when it was wrong.</li>
+      <li>The MR gets a verdict label, and new critical findings go to Slack or Teams if a webhook is set.</li>
       <li>If someone pushed during the run, it stops (exit code 2) instead of commenting on old lines.</li>
     </ul>
   {% endcall %}
@@ -94,7 +99,7 @@
     <p>This is the same engine as the MR fix, including your build and tests. See <a href="fixing.html">Vulnerability fixing</a>.</p>
   {% endcall %}
   {% call step(4, "merge", "i-green", "Open or refresh one MR", "One MR per set of CVEs. Re-runs update it, and a newer set closes the older MR.") %}
-    <p>The branch is <code>mrsentry/vuln-fix/&lt;image&gt;-&lt;fingerprint&gt;</code>, so the same set of CVEs always maps to the same branch and MR.</p>
+    <p>The branch is <code>mrsentry/vuln-fix/&lt;image&gt;-&lt;fingerprint&gt;</code>, so the same set of CVEs always maps to the same branch and MR. If a webhook is set, a digest of the open critical CVEs goes to Slack or Teams with a link to the MR.</p>
   {% endcall %}
 </ol>
 
