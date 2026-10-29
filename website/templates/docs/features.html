@@ -13,7 +13,7 @@
 <ol class="steps">
   <li><b>Install it, or use the image</b>
     <p>On a runner or laptop, run the installer. It brings its own Python, so it works the same on Debian, Ubuntu, Amazon Linux 2/2023, RHEL and macOS. For CI you can also build the <code>slim</code> or <code>full</code> Docker image once and use it as the job image. See <a href="installation.html">Installation</a>.</p>
-    <pre><code>curl -fsSL https://raw.githubusercontent.com/devops-monk/mrsentry/main/install.sh | sh
+    <pre><code>curl -fsSL https://mrsentry.devops-monk.com/install.sh | sh
 mrsentry doctor            <span class="c"># checks token scopes, LLM, AWS and tools</span></code></pre>
   </li>
   <li><b>Add two CI/CD variables</b> (Settings › CI/CD › Variables, masked)

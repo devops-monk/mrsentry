@@ -215,6 +215,7 @@ def build() -> None:
     if DIST.exists():
         shutil.rmtree(DIST)
     shutil.copytree(HERE / "static", DIST / "static")
+    shutil.copy2(HERE.parent / "install.sh", DIST / "install.sh")   # served as /install.sh
     pages = ["index.html", *[d[0] for d in DOCS]]
     for page in pages:
         out = DIST / page

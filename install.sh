@@ -1,13 +1,13 @@
 #!/bin/sh
 # mrsentry installer for Debian/Ubuntu, Amazon Linux 2 / 2023, RHEL-likes and macOS.
 #
-#   curl -fsSL https://raw.githubusercontent.com/devops-monk/mrsentry/main/install.sh | sh
+#   curl -fsSL https://mrsentry.devops-monk.com/install.sh | sh
 #
 # Environment:
-#   MRSENTRY_VERSION      git ref / package version to install (default: main for git source)
-#   MRSENTRY_SOURCE       pip requirement to install. Default: git+https://github.com/devops-monk/mrsentry.git@$VERSION
-#                         e.g. "mrsentry==0.1.0" with MRSENTRY_INDEX_URL for an internal PyPI / GitLab registry,
-#                         or a wheel URL/path.
+#   MRSENTRY_VERSION      version to install from PyPI (default: latest)
+#   MRSENTRY_SOURCE       pip requirement to install. Default: mrsentry (or mrsentry==$MRSENTRY_VERSION)
+#                         e.g. a git+https URL, a wheel URL/path, or a source directory; use MRSENTRY_INDEX_URL
+#                         for an internal PyPI / GitLab registry.
 #   MRSENTRY_INDEX_URL    extra package index (Nexus/Artifactory/GitLab PyPI registry)
 #   MRSENTRY_SHA256       expected sha256 when MRSENTRY_SOURCE is a wheel URL/path (verified before install)
 #   MRSENTRY_EXTRAS       pip extras, e.g. "treesitter"
@@ -15,11 +15,11 @@
 #   MRSENTRY_INSTALL_DIR  where the `mrsentry` command is linked (default /usr/local/bin as root, else ~/.local/bin)
 set -eu
 
-VERSION="${MRSENTRY_VERSION:-main}"
+VERSION="${MRSENTRY_VERSION:-}"
 PY="${MRSENTRY_PYTHON:-3.12}"
 EXTRAS="${MRSENTRY_EXTRAS:-}"
 if [ "$(id -u)" = "0" ]; then BIN_DIR="${MRSENTRY_INSTALL_DIR:-/usr/local/bin}"; else BIN_DIR="${MRSENTRY_INSTALL_DIR:-$HOME/.local/bin}"; fi
-SOURCE="${MRSENTRY_SOURCE:-git+https://github.com/devops-monk/mrsentry.git@${VERSION}}"
+SOURCE="${MRSENTRY_SOURCE:-mrsentry${VERSION:+==$VERSION}}"
 
 say() { printf '\033[1;34m[mrsentry]\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m[mrsentry] error:\033[0m %s\n' "$*" >&2; exit 1; }

@@ -8,9 +8,9 @@
 <h2 id="methods">Choose a method</h2>
 <div class="table-wrap"><table>
   <tr><th>Method</th><th>Command</th><th>Best for</th></tr>
-  <tr><td>Installer</td><td><code>curl -fsSL https://raw.githubusercontent.com/devops-monk/mrsentry/main/install.sh | sh</code></td><td>Runners, VMs, laptops</td></tr>
-  <tr><td>uv</td><td><code>uv tool install git+https://github.com/devops-monk/mrsentry.git</code></td><td>Developers who already use uv</td></tr>
-  <tr><td>pipx</td><td><code>pipx install git+https://github.com/devops-monk/mrsentry.git</code></td><td>Developers who already use pipx</td></tr>
+  <tr><td>Installer</td><td><code>curl -fsSL https://mrsentry.devops-monk.com/install.sh | sh</code></td><td>Runners, VMs, laptops</td></tr>
+  <tr><td>uv</td><td><code>uv tool install mrsentry</code></td><td>Developers who already use uv</td></tr>
+  <tr><td>pipx</td><td><code>pipx install mrsentry</code></td><td>Developers who already use pipx</td></tr>
   <tr><td>Docker, <code>slim</code></td><td><code>docker build -f docker/Dockerfile --target slim -t mrsentry:slim .</code></td><td>Review and scan jobs</td></tr>
   <tr><td>Docker, <code>full</code></td><td><code>docker build -f docker/Dockerfile --target full -t mrsentry:full .</code></td><td>Fix jobs that need build toolchains</td></tr>
 </table></div>
@@ -26,8 +26,8 @@
 <p>Run as root, it installs to <code>/usr/local/bin</code>. Otherwise it installs to <code>~/.local/bin</code>.</p>
 <div class="table-wrap"><table>
   <tr><th>Variable</th><th>Default</th><th>Meaning</th></tr>
-  <tr><td><code>MRSENTRY_VERSION</code></td><td><code>main</code></td><td>Git ref to install, such as a tag like <code>v0.1.0</code>.</td></tr>
-  <tr><td><code>MRSENTRY_SOURCE</code></td><td>GitHub at <code>$MRSENTRY_VERSION</code></td><td>Any pip requirement, wheel URL/path or source directory, e.g. <code>mrsentry==0.1.0</code> from your internal index.</td></tr>
+  <tr><td><code>MRSENTRY_VERSION</code></td><td>latest</td><td>Version to install from PyPI, such as <code>0.1.0</code>.</td></tr>
+  <tr><td><code>MRSENTRY_SOURCE</code></td><td><code>mrsentry</code> from PyPI</td><td>Any pip requirement, wheel URL/path or source directory, e.g. <code>mrsentry==0.1.0</code> from your internal index.</td></tr>
   <tr><td><code>MRSENTRY_INDEX_URL</code></td><td>—</td><td>Extra package index: Nexus, Artifactory or the GitLab PyPI registry.</td></tr>
   <tr><td><code>MRSENTRY_SHA256</code></td><td>—</td><td>Expected checksum of a wheel source, verified before install.</td></tr>
   <tr><td><code>MRSENTRY_EXTRAS</code></td><td>—</td><td>Optional extras. <code>treesitter</code> enables precise, syntax-aware extraction of the code around each change.</td></tr>
@@ -35,7 +35,7 @@
   <tr><td><code>MRSENTRY_INSTALL_DIR</code></td><td><code>/usr/local/bin</code> or <code>~/.local/bin</code></td><td>Where the command is linked.</td></tr>
 </table></div>
 <pre><code><span class="c"># pin a version and install from an internal index</span>
-curl -fsSL https://raw.githubusercontent.com/devops-monk/mrsentry/main/install.sh \
+curl -fsSL https://mrsentry.devops-monk.com/install.sh \
   | MRSENTRY_SOURCE="mrsentry==0.1.0" MRSENTRY_INDEX_URL=https://nexus.example.com/repository/pypi/simple sh</code></pre>
 
 <h2 id="distros">Distribution notes</h2>
@@ -75,8 +75,8 @@ mrsentry doctor --offline     <span class="c"># local checks only</span>
 mrsentry doctor               <span class="c"># + GitLab, LLM and AWS checks</span></code></pre>
 
 <h2 id="upgrade">Upgrade or uninstall</h2>
-<pre><code><span class="c"># upgrade: re-run the installer (optionally with MRSENTRY_VERSION=vX.Y.Z)</span>
-curl -fsSL https://raw.githubusercontent.com/devops-monk/mrsentry/main/install.sh | sh
+<pre><code><span class="c"># upgrade: re-run the installer (optionally with MRSENTRY_VERSION=X.Y.Z)</span>
+curl -fsSL https://mrsentry.devops-monk.com/install.sh | sh
 <span class="c"># uninstall</span>
 uv tool uninstall mrsentry</code></pre>
 {% endblock %}
