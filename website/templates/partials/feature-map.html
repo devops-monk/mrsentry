@@ -1,0 +1,41 @@
+{# Feature map: where each feature runs, what it does, and how to switch it on. Data: FEATURES in build.py. #}
+{% macro chip(f, root) %}
+<a class="fm-chip{% if not f.on %} opt{% endif %}" href="{{ root }}{{ f.href }}">
+  <span class="fm-name"><i class="fm-dot" aria-hidden="true"></i>{{ f.name }}</span>
+  <span class="fm-what">{{ f.what }}</span>
+  {% if f.how or f.env %}<code class="fm-how">{{ f.how or f.env }}</code>{% endif %}
+</a>
+{% endmacro %}
+
+{% macro group(l, root, solo=false) %}
+<div class="fm-group{% if solo %} fm-solo{% endif %}">
+  <div class="fm-ghead"><span class="fm-tag {{ l.color }}">{{ l.n }}</span><b>{{ l.title }}</b></div>
+  <div class="fm-chips">{% for f in l["items"] %}{{ chip(f, root) }}{% endfor %}</div>
+</div>
+{% endmacro %}
+
+{% macro feature_map(lanes, root) %}
+{% set by = {} %}{% for l in lanes %}{% set _ = by.update({l.id: l}) %}{% endfor %}
+<div class="fmap" role="figure" aria-label="mrsentry feature map: on your laptop, in the merge request pipeline, and in the nightly scheduled pipeline">
+  <div class="fm-row">
+    <div class="fm-stage"><span class="fm-step">1</span><b>On your laptop</b><small>before you push · no GitLab needed</small></div>
+    <div class="fm-body fm-cols-1">{{ group(by.laptop, root, true) }}</div>
+  </div>
+  <div class="fm-down" aria-hidden="true">git push → merge request opened or updated</div>
+  <div class="fm-row fm-main">
+    <div class="fm-stage"><span class="fm-step">2</span><b>Merge request pipeline</b><small><code>mrsentry-review</code> job · every push</small></div>
+    <div class="fm-body fm-cols-3">
+      {{ group(by.understand, root) }}
+      {{ group(by.review, root) }}
+      {{ group(by.publish, root) }}
+    </div>
+    <div class="fm-body fm-cols-1 fm-secure">{{ group(by.secure, root) }}</div>
+  </div>
+  <div class="fm-down" aria-hidden="true">pipeline schedule, e.g. nightly on main</div>
+  <div class="fm-row">
+    <div class="fm-stage"><span class="fm-step">3</span><b>Every night</b><small><code>mrsentry-scheduled-fix</code> job · no review</small></div>
+    <div class="fm-body fm-cols-1">{{ group(by.nightly, root, true) }}</div>
+  </div>
+  <p class="fm-legend"><span><i class="fm-dot"></i> on by default</span><span><i class="fm-dot opt"></i> opt-in or needs setup</span><span>Click any feature for details · the grey line is how you switch it on</span></p>
+</div>
+{% endmacro %}

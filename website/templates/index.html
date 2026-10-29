@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/feature-map.html" import feature_map %}
 {% block title %}mrsentry · AI merge request review for GitLab{% endblock %}
 {% block body %}
 <main>
@@ -21,8 +22,23 @@
     <div class="stats reveal">
       <div class="stat"><b class="grad-text">0</b><span>duplicate comments on re-runs</span></div>
       <div class="stat"><b class="grad-text">8</b><span>package managers it can fix</span></div>
-      <div class="stat"><b class="grad-text">6</b><span>kinds of LLM endpoint</span></div>
+      <div class="stat"><b class="grad-text">{{ lanes | map(attribute="items") | map("length") | sum }}</b><span>features, one include</span></div>
       <div class="stat"><b class="grad-text">1</b><span>overview note, updated in place</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="map" style="padding-top:60px">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="kicker">Everything it does</span>
+      <h2>One map.<br>From your laptop to the nightly fix.</h2>
+      <p>Every feature, where it runs, and the one setting that controls it. Click any feature for its details.</p>
+    </div>
+    <div class="reveal">{{ feature_map(lanes, root) }}</div>
+    <div class="hero-ctas" style="margin-top:34px">
+      <a class="btn btn-primary" href="docs/features.html#pipeline">Add it to a pipeline</a>
+      <a class="btn btn-ghost" href="docs/features.html#table">Every feature at a glance</a>
     </div>
   </div>
 </section>
@@ -72,10 +88,40 @@
         <a class="more link-arrow" href="docs/fixing.html#verify">Verify and repair</a>
       </article>
       <article class="tile w4 reveal">
+        <div class="icon i-blue">✦</div>
+        <h3>Learns your team</h3>
+        <p>It answers replies in its threads and concedes when it was wrong. Kinds of comments your team keeps 👎-ing stop appearing.</p>
+        <a class="more link-arrow" href="docs/review.html#feedback">Feedback and replies</a>
+      </article>
+      <article class="tile w4 reveal">
+        <div class="icon i-green">⌁</div>
+        <h3>Checks it against the ticket</h3>
+        <p>GitLab issues and Jira tickets go to the reviewer, so it can say where the change misses what was asked for.</p>
+        <a class="more link-arrow" href="docs/review.html#context">Linked issues</a>
+      </article>
+      <article class="tile w4 reveal">
+        <div class="icon i-orange">⚿</div>
+        <h3>Catches secrets, hides them</h3>
+        <p>Committed keys and tokens are flagged as Critical without an LLM, and every prompt is redacted before it leaves.</p>
+        <a class="more link-arrow" href="docs/review.html#secrets">Secret detection</a>
+      </article>
+      <article class="tile w4 reveal">
         <div class="icon i-gray">◇</div>
         <h3>Secure by design</h3>
         <p>Agent tools are confined to the checkout. Build commands never see your GitLab or AWS credentials. Repo config from the MR can't redirect your LLM.</p>
         <a class="more link-arrow" href="docs/security.html">Security model</a>
+      </article>
+      <article class="tile w6 reveal">
+        <div class="icon i-purple">⌨</div>
+        <h3>Review before you push</h3>
+        <p><code>mrsentry review --local</code> runs the same review on your branch in the terminal. <code>mrsentry hook install</code> adds a pre-push hook that blocks only on serious findings.</p>
+        <a class="more link-arrow" href="docs/review.html#local">Local review</a>
+      </article>
+      <article class="tile w6 reveal">
+        <div class="icon i-pink">◉</div>
+        <h3>Fits your workflow</h3>
+        <p>A reviewer guide for big MRs, verdict labels for your boards, drafted descriptions for empty MRs, and Slack or Teams alerts for new critical issues.</p>
+        <a class="more link-arrow" href="docs/features.html">All features</a>
       </article>
     </div>
   </div>
@@ -202,7 +248,7 @@
       <span class="kicker">Install</span>
       <h2>One command on any Linux runner.</h2>
       <p class="big">Debian, Ubuntu, Amazon Linux 2 and 2023, RHEL and macOS. The installer sets up its own Python, so the distro's version doesn't matter. There are also <code>slim</code> and <code>full</code> Docker images with every toolchain included.</p>
-      <p>Run <code>mrsentry doctor</code> to check your token scopes, LLM access, AWS identity and ECR scanning setup in a few seconds.</p>
+      <p>Run <code>mrsentry doctor</code> to check your token scopes, LLM access, AWS identity and ECR scanning setup in a few seconds. Developers use the same install for <code>mrsentry review --local</code>.</p>
       <a class="btn btn-ghost" href="docs/installation.html">Installation options</a>
     </div>
     <div class="window reveal"><img src="static/img/terminal.png" width="1100" height="700" alt="Terminal output of mrsentry doctor and mrsentry ecr status" loading="lazy"></div>

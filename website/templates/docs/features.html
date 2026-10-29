@@ -1,0 +1,54 @@
+{% extends "doc.html" %}
+{% from "partials/feature-map.html" import feature_map %}
+{% block title %}All features · mrsentry{% endblock %}
+{% block description %}Every mrsentry feature on one map: where it runs, what it does, whether it's on by default, and the setting or CI variable that controls it.{% endblock %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+<h1>All features</h1>
+<p class="lead">Everything mrsentry does, grouped by where it runs: on your laptop, in every merge request pipeline, and in a nightly scheduled pipeline. Click a feature for its details. The grey line under each one is how you switch it on or tune it.</p>
+
+{{ feature_map(lanes, root) }}
+
+<h2 id="pipeline">Put it in a pipeline in three steps</h2>
+<ol class="steps">
+  <li><b>Install it, or use the image</b>
+    <p>On a runner or laptop, run the installer. It brings its own Python, so it works the same on Debian, Ubuntu, Amazon Linux 2/2023, RHEL and macOS. For CI you can also build the <code>slim</code> or <code>full</code> Docker image once and use it as the job image. See <a href="installation.html">Installation</a>.</p>
+    <pre><code>curl -fsSL https://raw.githubusercontent.com/devops-monk/mrsentry/main/install.sh | sh
+mrsentry doctor            <span class="c"># checks token scopes, LLM, AWS and tools</span></code></pre>
+  </li>
+  <li><b>Add two CI/CD variables</b> (Settings › CI/CD › Variables, masked)
+    <p>A bot token in <code>GITLAB_TOKEN</code> (scopes <code>api</code> + <code>write_repository</code>, role Developer), and credentials for one LLM. With <code>AZURE_OPENAI_API_ENDPOINT</code>, <code>AZURE_OPENAI_API_KEY</code> and <code>AZURE_OPENAI_API_DEPLOYMENT_NAME</code> set, nothing else is needed. Otherwise set <code>MRSENTRY_MODEL</code>. See <a href="llm.html">LLM providers</a>.</p>
+  </li>
+  <li><b>Include the template</b>
+<pre><code>include:
+  - project: platform/mrsentry          <span class="c"># where you host mrsentry</span>
+    ref: v0.1.0
+    file: templates/ci/mrsentry.gitlab-ci.yml
+
+variables:
+  MRSENTRY_IMAGE: registry.example.com/platform/mrsentry:full
+  <span class="c"># optional switches, all shown on the map above:</span>
+  MRSENTRY_ECR_IMAGE: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/orders-service   <span class="c"># scan + fix</span>
+  MRSENTRY_REVIEW__HUMAN_THREADS: report                                             <span class="c"># reviewer-thread check</span>
+  MRSENTRY_REVIEW__DESCRIBE: fill                                                    <span class="c"># fill empty descriptions</span></code></pre>
+    <p>Secrets such as <code>MRSENTRY_NOTIFY_WEBHOOK</code>, <code>JIRA_API_TOKEN</code> and LLM keys go in masked CI/CD variables, not in the file. For the nightly fix MR, add a pipeline schedule. The full walkthrough is in <a href="gitlab-ci.html">GitLab pipelines</a>.</p>
+  </li>
+</ol>
+<div class="callout ok"><p><b>Any setting works as a CI variable.</b> Take the config key, upper-case it, join the parts with <code>__</code> and prefix <code>MRSENTRY_</code>. For example, <code>review.feedback.min_votes</code> becomes <code>MRSENTRY_REVIEW__FEEDBACK__MIN_VOTES</code>. Every key is listed in the <a href="configuration.html">Configuration reference</a>.</p></div>
+
+<h2 id="table">Every feature at a glance</h2>
+<div class="table-wrap"><table class="ftable">
+  <tr><th>Feature</th><th>What it does</th><th>Default</th><th>Switch it with</th></tr>
+  {% for l in lanes %}
+  <tr class="fgroup"><td colspan="4">{{ l.n }} · {{ l.title }} <small>{{ l.sub }}</small></td></tr>
+  {% for f in l["items"] %}
+  <tr>
+    <td><a href="{{ root }}{{ f.href }}"><b>{{ f.name }}</b></a></td>
+    <td>{{ f.what }}</td>
+    <td>{% if f.on %}<span class="badge ok">on</span>{% else %}<span class="badge org">opt-in</span>{% endif %}</td>
+    <td>{% if f.how %}<code>{{ f.how }}</code>{% endif %}{% if f.key %}{% if f.how %}<br>{% endif %}<a href="configuration.html#{{ f.key }}"><code>{{ f.key }}</code></a><br><code class="dim">{{ f.env }}</code>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  {% endfor %}
+</table></div>
+{% endblock %}

@@ -321,7 +321,7 @@ td .dflt { font-family: var(--mono); font-size: 12.5px; color: var(--text-2); wo
 .card span { color: var(--text-2); font-size: 15px; }
 
 .steps { counter-reset: step; list-style: none; padding: 0 !important; margin: 18px 0 28px; display: grid; gap: 14px; }
-.steps > li { counter-increment: step; position: relative; padding: 20px 24px 20px 76px; margin: 0;
+.steps > li { counter-increment: step; position: relative; min-width: 0; padding: 20px 24px 20px 76px; margin: 0;
   background: var(--bg-elev); border: 1px solid var(--line-soft); border-radius: var(--radius); }
 .steps > li::before { content: counter(step); position: absolute; left: 22px; top: 18px; width: 36px; height: 36px;
   border-radius: 11px; background: var(--grad); color: #fff; display: grid; place-items: center; font-weight: 700;
@@ -483,3 +483,49 @@ footer nav { display: flex; gap: 20px; flex-wrap: wrap; }
 
 /* Long identifiers (API names, keys) wrap instead of overflowing on phones. */
 :not(pre) > code { overflow-wrap: anywhere; }
+
+/* ---- feature map (templates/partials/feature-map.html) ---------------------------------------------------- */
+.badge.ok { background: color-mix(in srgb, var(--ok) 20%, transparent); color: var(--text); }
+code.dim { color: var(--text-3); background: none; padding: 0; font-size: 12px; }
+.fmap { margin: 8px 0 12px; }
+.fm-row { background: var(--bg-elev); border: 1px solid var(--line-soft); border-radius: var(--radius-lg);
+  padding: 22px 22px 24px; box-shadow: var(--shadow); }
+section.alt .fm-row { background: var(--bg); }
+.fm-stage { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 16px; }
+.fm-stage b { font-size: 21px; letter-spacing: -0.02em; }
+.fm-stage small { color: var(--text-3); font-size: 14px; }
+.fm-step { align-self: center; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--text); color: var(--bg); font-weight: 700; font-size: 15px; }
+.fm-down { text-align: center; color: var(--text-3); font-size: 13.5px; padding: 12px 0 14px; position: relative; }
+.fm-down::before { content: "↓"; display: block; font-size: 20px; line-height: 1; color: var(--text-3); margin-bottom: 4px; }
+.fm-body { display: grid; gap: 16px; }
+.fm-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fm-cols-1 .fm-chips { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.fm-secure { margin-top: 16px; padding-top: 16px; border-top: 1px dashed var(--line); }
+.fm-group { min-width: 0; }
+.fm-ghead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 15px; }
+.fm-tag { color: #fff; font-size: 11.5px; font-weight: 700; padding: 3px 8px; border-radius: 980px; }
+.fm-chips { display: grid; gap: 8px; }
+.fm-chip { display: flex; flex-direction: column; gap: 3px; padding: 11px 13px; border-radius: 12px;
+  background: var(--bg-alt); border: 1px solid transparent; color: var(--text); text-decoration: none;
+  transition: border-color .15s, transform .15s; }
+section.alt .fm-chip { background: var(--bg-elev); }
+.fm-chip:hover { border-color: var(--accent); text-decoration: none; transform: translateY(-1px); }
+.fm-name { font-weight: 650; font-size: 15px; display: flex; align-items: center; gap: 7px; }
+.fm-what { color: var(--text-2); font-size: 13.5px; line-height: 1.35; }
+.fm-how { margin-top: 3px; font-size: 12px; color: var(--text-3); background: none; padding: 0; }
+.fm-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; display: inline-block; }
+.fm-chip.opt .fm-dot, .fm-dot.opt { background: transparent; box-shadow: inset 0 0 0 1.6px var(--text-3); }
+.fm-legend { display: flex; flex-wrap: wrap; gap: 6px 22px; justify-content: center; color: var(--text-3);
+  font-size: 13.5px; margin: 18px 0 0; }
+.fm-legend span { display: inline-flex; align-items: center; gap: 7px; }
+.ftable .fgroup td { background: var(--bg-alt); font-weight: 700; }
+.ftable .fgroup small { font-weight: 400; color: var(--text-3); margin-left: 6px; }
+.ftable td:first-child { white-space: nowrap; }
+@media (max-width: 900px) { .fm-cols-3 { grid-template-columns: 1fr; } }
+@media (max-width: 640px) {
+  .fm-row { padding: 16px 14px 18px; border-radius: var(--radius); }
+  .ftable td:first-child { white-space: normal; }
+}
+
+.fm-solo .fm-ghead { display: none; }

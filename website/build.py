@@ -34,6 +34,7 @@ REPO_URL = "https://github.com/devops-monk/mrsentry"
 # Sidebar order for the documentation pages: (file, title, short description)
 DOCS = [
     ("docs/index.html", "Getting started", "Install, first review, first pipeline."),
+    ("docs/features.html", "All features", "Every feature on one map: what it does, how to switch it on."),
     ("docs/installation.html", "Installation", "Installer, uv/pipx, Docker images, Linux distros."),
     ("docs/how-it-works.html", "How it works", "The review and fix pipelines, step by step."),
     ("docs/review.html", "AI code review", "Context, agent tools, verification, guidelines."),
@@ -54,8 +55,89 @@ SECTION_INFO = {
     "ecr": ("ECR", "Which image to scan, which severities matter and what to do with stale results."),
     "fix": ("Fix", "How vulnerabilities are fixed, verified and delivered."),
     "output": ("Output", "Artifacts written for GitLab and for humans."),
+    "issues": ("Linked issues", "GitLab issues and Jira tickets given to the reviewer."),
+    "labels": ("Labels", "Verdict and security labels on the merge request."),
+    "notify": ("Notifications", "Slack, Microsoft Teams or JSON webhook alerts."),
     "": ("General", "Top-level switches."),
 }
+
+
+# ---- feature map ----------------------------------------------------------------------------------------------
+# One list drives the feature-map diagram and the "every feature" table. `key` must be a real config key (the build
+# fails otherwise); its CI variable is derived from it. on: True = on by default, False = opt-in / needs setup.
+LANES = {
+    "laptop": ("1", "On your laptop", "before you push", "i-gray"),
+    "understand": ("2a", "Understand the change", "MR pipeline · review job", "i-blue"),
+    "review": ("2b", "Review it", "MR pipeline · review job", "i-purple"),
+    "publish": ("2c", "Report back", "MR pipeline · review job", "i-green"),
+    "secure": ("2d", "Secure the image", "MR pipeline · when an ECR image is set", "i-orange"),
+    "nightly": ("3", "Every night", "scheduled pipeline", "i-pink"),
+}
+FEATURES = [
+    # lane, name, what it does, on by default, config key, command / variable, docs link
+    ("laptop", "Local review", "Your commits, uncommitted edits and new files against origin/main, in the terminal.",
+     True, "", "mrsentry review --local", "docs/review.html#local"),
+    ("laptop", "Git hooks", "Pre-push or pre-commit hook that blocks only on serious findings.", False, "",
+     "mrsentry hook install", "docs/review.html#local"),
+    ("understand", "Full-repo context", "Clones the MR head: enclosing code, imports, related symbols, repo docs.",
+     True, "", "always on", "docs/review.html#context"),
+    ("understand", "Linked issues & Jira", "Issues the MR closes and Jira tickets, so the change is checked "
+     "against the ask.", True, "issues.enabled", "JIRA_URL + JIRA_API_TOKEN", "docs/review.html#context"),
+    ("understand", "Guidelines & pattern rules", "Your team rules; regex rules hit without an LLM call.", True,
+     "review.guidelines", "mrsentry guidelines test", "docs/review.html#guidelines"),
+    ("understand", "Secret detection", "Keys and tokens become critical findings; secrets never reach the LLM.",
+     True, "review.secrets", "", "docs/review.html#secrets"),
+    ("review", "Any LLM", "Azure OpenAI, Bedrock, Anthropic, OpenAI, LiteLLM proxy or a local model.", True, "",
+     "MRSENTRY_MODEL or AZURE_OPENAI_*", "docs/llm.html"),
+    ("review", "Agent tools", "The model reads files and greps the repo to check its claims.", True,
+     "review.agent.enabled", "", "docs/review.html#tools"),
+    ("review", "Evidence check & critic", "Each finding must quote the real line; a critic pass removes noise.",
+     True, "review.summarizer", "", "docs/review.html#verification"),
+    ("review", "Learns from 👍/👎", "Kinds of comments your team keeps rejecting stop being posted.", True,
+     "review.feedback.enabled", "", "docs/review.html#feedback"),
+    ("publish", "Inline comments", "On the exact line, with one-click suggestions; never duplicated.", True,
+     "review.suggestions", "", "docs/review.html#suggestions"),
+    ("publish", "Overview & reviewer guide", "One note, edited in place: verdict, key changes, where to look.",
+     True, "review.guide", "", "docs/review.html#guide"),
+    ("publish", "Answers replies", "Replies to developers in its threads; concedes and resolves when wrong.",
+     True, "review.replies", "", "docs/review.html#replies"),
+    ("publish", "Labels", "mrsentry::<verdict> and mrsentry-security on the MR.", True, "labels.enabled", "",
+     "docs/review.html#labels"),
+    ("publish", "MR descriptions", "Suggests (or fills) a description when the author left it empty.", True,
+     "review.describe", "", "docs/review.html#labels"),
+    ("publish", "Slack / Teams alerts", "One message per new critical finding or CVE.", False, "notify.min_severity",
+     "MRSENTRY_NOTIFY_WEBHOOK", "docs/review.html#labels"),
+    ("publish", "Reviewer-thread gate", "Checks people's open threads against the code; can block the merge.",
+     False, "review.human_threads", "mrsentry threads", "docs/review.html#reviewer-threads"),
+    ("secure", "ECR scan, freshness-aware", "Basic or enhanced, on-push or continuous; rescans stale results.",
+     False, "ecr.on_stale", "MRSENTRY_ECR_IMAGE", "docs/ecr.html"),
+    ("secure", "CVE → dependency path", "Finds the direct or transitive dependency behind each CVE.", False, "",
+     "Maven · Gradle · npm · pnpm · yarn · Poetry · uv · pip", "docs/fixing.html#mapping"),
+    ("secure", "Fix pushed into the MR", "A generated child pipeline commits the upgrade to the MR branch.", False,
+     "fix.enabled", "MRSENTRY_FIX_WHEN", "docs/fixing.html#delivery"),
+    ("nightly", "One fix MR", "Scans the newest image and keeps one fix MR open and up to date.", False, "",
+     "mrsentry run scheduled", "docs/gitlab-ci.html#setup"),
+    ("nightly", "Verify & AI repair", "Builds with your tools; the AI repairs code a bump breaks.", True,
+     "fix.allow_llm_repair", "", "docs/fixing.html#verify"),
+    ("nightly", "CVE digest", "Sends the open critical CVEs to Slack or Teams.", False, "notify.scheduled",
+     "MRSENTRY_NOTIFY_WEBHOOK", "docs/review.html#labels"),
+]
+
+
+def env_var(key: str) -> str:
+    return ENV_PREFIX + "__".join(p.upper() for p in key.split("."))
+
+
+def feature_lanes(config: list[dict]) -> list[dict]:
+    keys = {r["key"] for s in config for r in s["rows"]}
+    lanes: dict[str, dict] = {k: {"id": k, "n": n, "title": t, "sub": sub, "color": c, "items": []}
+                              for k, (n, t, sub, c) in LANES.items()}
+    for lane, name, what, on, key, how, href in FEATURES:
+        if key and key not in keys:
+            raise SystemExit(f"feature {name!r}: unknown config key {key!r}")
+        lanes[lane]["items"].append({"name": name, "what": what, "on": on, "key": key,
+                                     "env": env_var(key) if key else "", "how": how, "href": href})
+    return list(lanes.values())
 
 
 # ---- generated reference data ---------------------------------------------------------------------------------
@@ -88,9 +170,10 @@ def config_sections() -> list[dict]:
             })
 
     walk(Settings, [])
-    order = ["gitlab", "llm", "review", "ecr", "fix", "output", ""]
-    return [{"id": k or "general", "title": SECTION_INFO[k][0], "intro": SECTION_INFO[k][1], "rows": sections[k]}
-            for k in order if k in sections]
+    order = ["gitlab", "llm", "review", "issues", "labels", "notify", "ecr", "fix", "output", ""]
+    order += [k for k in sections if k not in order]  # a new section can never be silently left off the page
+    return [{"id": k or "general", "title": SECTION_INFO.get(k, (k.title(), ""))[0],
+             "intro": SECTION_INFO.get(k, ("", ""))[1], "rows": sections[k]} for k in order if k in sections]
 
 
 def cli_commands() -> list[dict]:
@@ -128,6 +211,7 @@ def build() -> None:
            "config": config_sections(), "commands": cli_commands(),
            "ci_template": (HERE.parent / "templates/ci/mrsentry.gitlab-ci.yml").read_text(),
            "example_config": (HERE.parent / "src/mrsentry/templates/mrsentry.example.yml").read_text()}
+    ctx["lanes"] = feature_lanes(ctx["config"])
     if DIST.exists():
         shutil.rmtree(DIST)
     shutil.copytree(HERE / "static", DIST / "static")

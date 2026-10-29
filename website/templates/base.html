@@ -26,12 +26,12 @@
       <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 9h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
     </button>
     <nav class="nav-links" id="nav-links">
-      <a href="{{ root }}index.html#features">Features</a>
+      <a href="{{ root }}docs/features.html"{% if page == 'docs/features.html' %} aria-current="page"{% endif %}>Features</a>
       <a href="{{ root }}docs/how-it-works.html"{% if page == 'docs/how-it-works.html' %} aria-current="page"{% endif %}>How it works</a>
       <a href="{{ root }}docs/llm.html"{% if page == 'docs/llm.html' %} aria-current="page"{% endif %}>LLMs</a>
       <a href="{{ root }}docs/gitlab-ci.html"{% if page == 'docs/gitlab-ci.html' %} aria-current="page"{% endif %}>Pipelines</a>
       <a href="{{ root }}docs/configuration.html"{% if page == 'docs/configuration.html' %} aria-current="page"{% endif %}>Configuration</a>
-      <a href="{{ root }}docs/index.html"{% if page.startswith('docs/') and page not in ['docs/how-it-works.html','docs/llm.html','docs/gitlab-ci.html','docs/configuration.html'] %} aria-current="page"{% endif %}>Docs</a>
+      <a href="{{ root }}docs/index.html"{% if page.startswith('docs/') and page not in ['docs/features.html','docs/how-it-works.html','docs/llm.html','docs/gitlab-ci.html','docs/configuration.html'] %} aria-current="page"{% endif %}>Docs</a>
       <a href="{{ repo_url }}">GitHub</a>
       <a class="nav-cta" href="{{ root }}docs/index.html">Get started</a>
     </nav>
