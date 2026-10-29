@@ -23,8 +23,8 @@
 <div class="callout"><p><b>Before any of these:</b> mirror the mrsentry repository into your GitLab (for example <code>platform/mrsentry</code>), build its Docker image there, and add two masked CI/CD variables: <code>GITLAB_TOKEN</code> (a bot token with <code>api</code> + <code>write_repository</code>, role Developer) and the key for one LLM. See <a href="gitlab-ci.html#setup">GitLab pipelines</a> and <a href="llm.html">LLM providers</a>. The examples use <code>registry.example.com</code> and <code>gitlab.example.com</code>; swap in yours.</p></div>
 
 {# ------------------------------------------------------------------------------------------------ 1 #}
-<section class="uc" id="review">
-<h2>1 · Review every merge request</h2>
+<section class="uc">
+<h2 id="review">1 · Review every merge request</h2>
 <p class="uc-when"><b>Use it when</b> you want every merge request reviewed by an AI that has read the whole repository, with comments on the exact lines and one summary note that updates in place.</p>
 {{ flow([
   [("when", "MR opened or updated", "every push to the branch")],
@@ -58,8 +58,8 @@ mrsentry review --mr-url https://gitlab.example.com/group/app/-/merge_requests/4
 </section>
 
 {# ------------------------------------------------------------------------------------------------ 2 #}
-<section class="uc" id="gate">
-<h2>2 · Block merges on serious findings</h2>
+<section class="uc">
+<h2 id="gate">2 · Block merges on serious findings</h2>
 <p class="uc-when"><b>Use it when</b> a high or critical finding should stop the merge, not just leave a comment.</p>
 {{ flow([
   [("when", "MR pipeline", "use case 1")],
@@ -89,8 +89,8 @@ mrsentry review --mr-url https://gitlab.example.com/group/app/-/merge_requests/4
 </section>
 
 {# ------------------------------------------------------------------------------------------------ 3 #}
-<section class="uc" id="local">
-<h2>3 · Review before you push</h2>
+<section class="uc">
+<h2 id="local">3 · Review before you push</h2>
 <p class="uc-when"><b>Use it when</b> developers want feedback in the terminal before they open a merge request. Only LLM credentials are needed; no GitLab token.</p>
 {{ flow([
   [("you", "git push", "or git commit")],
@@ -113,8 +113,8 @@ git push --no-verify                         <span class="c"># skip the hook onc
 </section>
 
 {# ------------------------------------------------------------------------------------------------ 4 #}
-<section class="uc" id="mr-fix">
-<h2>4 · Fix image CVEs inside the merge request</h2>
+<section class="uc">
+<h2 id="mr-fix">4 · Fix image CVEs inside the merge request</h2>
 <p class="uc-when"><b>Use it when</b> the service ships as an Amazon ECR image, and each merge request should show its High/Critical CVEs and get the dependency upgrade pushed into its branch.</p>
 {{ flow([
   [("when", "MR pipeline", "use case 1")],
@@ -149,8 +149,8 @@ mrsentry fix --image orders-service --mode existing-mr --mr-url https://gitlab.e
 </section>
 
 {# ------------------------------------------------------------------------------------------------ 5 #}
-<section class="uc" id="nightly">
-<h2>5 · Nightly fix merge request</h2>
+<section class="uc">
+<h2 id="nightly">5 · Nightly fix merge request</h2>
 <p class="uc-when"><b>Use it when</b> CVEs published after a release should still get fixed on the default branch, even when nobody opens a merge request.</p>
 {{ flow([
   [("when", "Pipeline schedule", "e.g. 03:00 on main")],
@@ -182,8 +182,8 @@ mrsentry run scheduled --image orders-service --dry-run       <span class="c"># 
 </section>
 
 {# ------------------------------------------------------------------------------------------------ 6 #}
-<section class="uc" id="cve-report">
-<h2>6 · Report CVEs without changing code</h2>
+<section class="uc">
+<h2 id="cve-report">6 · Report CVEs without changing code</h2>
 <p class="uc-when"><b>Use it when</b> you want the CVE picture for an image, such as for an audit or a release check: how ECR scans it, whether the results are fresh, and which dependency brings in each CVE. No commits, no MRs.</p>
 {{ flow([
   [("when", "Push to main", "or run it by hand")],
@@ -219,8 +219,8 @@ mrsentry scan --image orders-service:1.4.2 --repo-path . --on-stale local --fail
 </section>
 
 {# ------------------------------------------------------------------------------------------------ 7 #}
-<section class="uc" id="threads">
-<h2>7 · Make sure reviewer comments are addressed</h2>
+<section class="uc">
+<h2 id="threads">7 · Make sure reviewer comments are addressed</h2>
 <p class="uc-when"><b>Use it when</b> you want to know, before merging, whether each open comment from a person has actually been dealt with in the code.</p>
 {{ flow([
   [("when", "MR pipeline", "or a re-run after replying")],
@@ -251,8 +251,8 @@ mrsentry threads --mr-url https://gitlab.example.com/group/app/-/merge_requests/
 </section>
 
 {# ------------------------------------------------------------------------------------------------ 8 #}
-<section class="uc" id="tickets">
-<h2>8 · Check the change against its ticket</h2>
+<section class="uc">
+<h2 id="tickets">8 · Check the change against its ticket</h2>
 <p class="uc-when"><b>Use it when</b> merge requests implement GitLab issues or Jira tickets, and the review should say where the change misses or contradicts what was asked.</p>
 {{ flow([
   [("when", "MR mentions a ticket", "Closes #12, branch 12-add-login, or PROJ-123")],
@@ -276,8 +276,8 @@ mrsentry threads --mr-url https://gitlab.example.com/group/app/-/merge_requests/
 </section>
 
 {# ------------------------------------------------------------------------------------------------ 9 #}
-<section class="uc" id="guidelines">
-<h2>9 · Enforce your team's rules</h2>
+<section class="uc">
+<h2 id="guidelines">9 · Enforce your team's rules</h2>
 <p class="uc-when"><b>Use it when</b> your team has security rules or conventions the reviewer should apply and cite, some of them simple enough to catch with a regular expression.</p>
 {{ flow([
   [("you", ".mrsentry/guidelines.yml", "rules with id, severity, bad/good")],
@@ -310,8 +310,8 @@ mrsentry:guidelines:
 </section>
 
 {# ------------------------------------------------------------------------------------------------ 10 #}
-<section class="uc" id="alerts">
-<h2>10 · Alert Slack or Teams</h2>
+<section class="uc">
+<h2 id="alerts">10 · Alert Slack or Teams</h2>
 <p class="uc-when"><b>Use it when</b> the security or on-call team should hear about a critical finding or CVE as soon as it appears, without watching merge requests.</p>
 {{ flow([
   [("run", "mrsentry run mr", "every MR"), ("run", "mrsentry run scheduled", "every night")],

@@ -11,8 +11,10 @@ Typer/Click command tree), so the website can never document a parameter that do
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sys
+from html.parser import HTMLParser
 from pathlib import Path
 
 import jinja2
@@ -31,7 +33,7 @@ DIST = HERE / "dist"
 SITE_URL = "https://mrsentry.devops-monk.com"
 REPO_URL = "https://github.com/devops-monk/mrsentry"
 
-# Sidebar order for the documentation pages: (file, title, short description)
+# Documentation pages in reading order (sidebar, pager): (file, title, short description)
 DOCS = [
     ("docs/index.html", "Getting started", "Install, first review, first pipeline."),
     ("docs/features.html", "All features", "Every feature on one map: what it does, how to switch it on."),
@@ -204,6 +206,96 @@ def cli_commands() -> list[dict]:
     return out
 
 
+# Sidebar groups. Every page in DOCS must be in exactly one group, in the same order.
+DOC_GROUPS = [
+    ("Start", ["docs/index.html", "docs/features.html", "docs/use-cases.html", "docs/installation.html"]),
+    ("Guides", ["docs/how-it-works.html", "docs/review.html", "docs/llm.html", "docs/gitlab-ci.html",
+                "docs/ecr.html", "docs/fixing.html"]),
+    ("Reference", ["docs/configuration.html", "docs/cli.html", "docs/security.html", "docs/troubleshooting.html"]),
+]
+
+
+def doc_groups() -> list[dict]:
+    by_file = {d[0]: d for d in DOCS}
+    grouped = [f for _, files in DOC_GROUPS for f in files]
+    if grouped != [d[0] for d in DOCS]:
+        raise SystemExit("DOC_GROUPS must list every DOCS page once, in DOCS order")
+    return [{"title": g, "pages": [by_file[f] for f in files]} for g, files in DOC_GROUPS]
+
+
+class _SectionText(HTMLParser):
+    """Splits a rendered doc page into (heading id, heading text, body text) sections for the search index."""
+    SKIP = {"pre", "script", "style", "svg", "nav"}
+
+    def __init__(self, skip_tables: bool) -> None:
+        super().__init__(convert_charrefs=True)
+        self.skip = self.SKIP | ({"table"} if skip_tables else set())
+        self.in_main = 0
+        self.depth_skip = 0
+        self.heading: str | None = None        # tag name while inside h1/h2/h3
+        self.title = ""
+        self.sections: list[dict] = [{"id": "", "h": "", "text": []}]
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "main" and "doc" in (a.get("class") or ""):
+            self.in_main = 1
+            return
+        if not self.in_main:
+            return
+        if tag in self.skip:
+            self.depth_skip += 1
+        elif tag in ("h1", "h2", "h3") and not self.depth_skip:
+            self.heading = tag
+            if tag != "h1" and a.get("id"):
+                self.sections.append({"id": a["id"], "h": "", "text": []})
+            elif tag != "h1":
+                self.heading = "h-noid"        # an h2/h3 without an id: keep its text in the current section
+
+    def handle_endtag(self, tag):
+        if tag == "main":
+            self.in_main = 0
+        elif self.in_main and tag in self.skip and self.depth_skip:
+            self.depth_skip -= 1
+        elif tag in ("h1", "h2", "h3"):
+            self.heading = None
+
+    def handle_data(self, data):
+        if not self.in_main or self.depth_skip:
+            return
+        if self.heading == "h1":
+            self.title += data
+        elif self.heading in ("h2", "h3"):
+            self.sections[-1]["h"] += data
+        else:
+            self.sections[-1]["text"].append(data)
+
+
+def search_index(rendered: dict[str, str], config: list[dict], commands: list[dict]) -> list[dict]:
+    """Entries: t = page, s = section, u = url from the site root, x = text to match and show."""
+    out: list[dict] = []
+    for page, html in rendered.items():
+        if not page.startswith("docs/"):
+            continue
+        p = _SectionText(skip_tables=page in ("docs/configuration.html", "docs/cli.html"))
+        p.feed(html)
+        title = " ".join(p.title.split())
+        for sec in p.sections:
+            text = " ".join(" ".join(sec["text"]).split())
+            text = re.sub(r"([(\[]) | (?=[.,;:!?)\]])", r"\1", text)   # "( TOKEN , X )" -> "(TOKEN, X)"
+            if not sec["id"] and not text:
+                continue
+            out.append({"t": title, "s": " ".join(sec["h"].split()), "u": page + (f"#{sec['id']}" if sec["id"] else ""),
+                        "x": text[:600]})
+    for s in config:
+        for r in s["rows"]:
+            out.append({"t": "Configuration", "s": r["key"], "u": f"docs/configuration.html#{r['key']}",
+                        "x": f"{r['env']} {r['description']}".replace("`", ""), "k": "setting"})
+    for c in commands:
+        out.append({"t": "CLI", "s": c["name"], "u": f"docs/cli.html#{c['id']}", "x": c["help"], "k": "command"})
+    return out
+
+
 def reference_lookups(config: list[dict], commands: list[dict]) -> dict:
     """Template helpers that fail the build when a page names a config key or command that doesn't exist."""
     keys = {r["key"] for s in config for r in s["rows"]}
@@ -256,26 +348,34 @@ def build() -> None:
     ctx["lanes"] = feature_lanes(ctx["config"])
     ctx["repo_trusted"] = {sec: sorted(keys or []) for sec, keys in REPO_TRUSTED_KEYS.items()}
     env.globals.update(reference_lookups(ctx["config"], ctx["commands"]))
+    ctx["doc_groups"] = doc_groups()
+    ctx["group_of"] = {d[0]: g["title"] for g in ctx["doc_groups"] for d in g["pages"]}
     if DIST.exists():
         shutil.rmtree(DIST)
     shutil.copytree(HERE / "static", DIST / "static")
     shutil.copy2(HERE.parent / "install.sh", DIST / "install.sh")   # served as /install.sh
     pages = ["index.html", *[d[0] for d in DOCS]]
+    rendered: dict[str, str] = {}
     for page in pages:
         out = DIST / page
         out.parent.mkdir(parents=True, exist_ok=True)
         depth = page.count("/")
         html = env.get_template(page).render(**ctx, page=page, root="../" * depth)
         out.write_text(html)
+        rendered[page] = html
     (DIST / "404.html").write_text(env.get_template("404.html").render(**ctx, page="404.html", root="/"))
     check_links(pages)
+    index = search_index(rendered, ctx["config"], ctx["commands"])
+    (DIST / "static" / "search-index.js").write_text(   # a script, not JSON, so search also works from file://
+        "window.MRSENTRY_SEARCH=" + json.dumps(index, ensure_ascii=False, separators=(",", ":")) + ";\n")
     urls = "\n".join(f"  <url><loc>{SITE_URL}/{p.replace('index.html', '')}</loc></url>" for p in pages)
     (DIST / "sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?>\n'
                                       f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}\n'
                                       "</urlset>\n")
     (DIST / "robots.txt").write_text(f"User-agent: *\nAllow: /\nSitemap: {SITE_URL}/sitemap.xml\n")
     n_keys = sum(len(s["rows"]) for s in ctx["config"])
-    print(f"built {len(pages) + 1} pages ({n_keys} config keys, {len(ctx['commands'])} commands) -> {DIST}")
+    print(f"built {len(pages) + 1} pages ({n_keys} config keys, {len(ctx['commands'])} commands, "
+          f"{len(index)} search entries) -> {DIST}")
 
 
 if __name__ == "__main__":

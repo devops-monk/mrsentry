@@ -2,18 +2,31 @@
 {% block body %}
 <div class="docs">
   <aside class="sidebar">
+    <div class="search" data-root="{{ root }}" data-version="{{ version }}">
+      <label class="search-box">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="search" placeholder="Search docs" aria-label="Search the documentation" autocomplete="off"
+               spellcheck="false" aria-controls="search-results" aria-expanded="false" role="combobox">
+        <kbd aria-hidden="true">/</kbd>
+      </label>
+      <div class="search-results" id="search-results" role="listbox" hidden></div>
+    </div>
     <details open>
       <summary>Documentation</summary>
-      <h4>Documentation</h4>
-      <ul>
-      {% for href, title, desc in docs %}
-        <li><a href="{{ root }}{{ href }}"{% if page == href %} aria-current="page"{% endif %}>{{ title }}<small>{{ desc }}</small></a></li>
+      <nav aria-label="Documentation">
+      {% for g in doc_groups %}
+        <h4>{{ g.title }}</h4>
+        <ul>
+        {% for href, title, desc in g.pages %}
+          <li><a href="{{ root }}{{ href }}" title="{{ desc }}"{% if page == href %} aria-current="page"{% endif %}>{{ title }}</a></li>
+        {% endfor %}
+        </ul>
       {% endfor %}
-      </ul>
+      </nav>
     </details>
   </aside>
   <main class="doc {% block main_class %}{% endblock %}">
-    <div class="crumbs">Docs › {{ self.title() | replace(' · mrsentry', '') }}</div>
+    <div class="crumbs"><a href="{{ root }}docs/index.html">Docs</a> › {{ group_of[page] }} › {{ self.title() | replace(' · mrsentry', '') }}</div>
     {% block content %}{% endblock %}
     {% set ns = namespace(prev=none, next=none, found=false) %}
     {% for d in docs %}
@@ -26,5 +39,6 @@
       {% if ns.next %}<a class="next" href="{{ root }}{{ ns.next[0] }}"><small>Next</small>{{ ns.next[1] }} ›</a>{% endif %}
     </nav>
   </main>
+  <aside class="toc" aria-label="On this page" hidden></aside>
 </div>
 {% endblock %}

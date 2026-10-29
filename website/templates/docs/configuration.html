@@ -20,7 +20,17 @@
 <p>On this page:
 {% for s in config %}<a href="#{{ s.id }}">{{ s.title }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
 
+<div class="cfg-filter">
+  <label class="search-box">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+  <input type="search" placeholder="Filter {{ config | sum(attribute='rows', start=[]) | length }} settings by key, CI variable or description" aria-label="Filter settings" autocomplete="off" spellcheck="false">
+  </label>
+  <span class="cfg-count" aria-live="polite"></span>
+</div>
+<p class="cfg-none" hidden>No setting matches. Try part of a key, such as <code>fail_on</code>, or a CI variable name.</p>
+
 {% for s in config %}
+<section class="cfg-sec">
 <h2 id="{{ s.id }}">{{ s.title }}{% if s.id != "general" %} <code style="font-size:.6em;vertical-align:middle">{{ s.id }}.*</code>{% endif %}</h2>
 <p>{{ s.intro }}</p>
 <div class="table-wrap"><table>
@@ -33,6 +43,7 @@
   </tr>
   {% endfor %}
 </table></div>
+</section>
 {% endfor %}
 
 <h2 id="example">Annotated example</h2>
