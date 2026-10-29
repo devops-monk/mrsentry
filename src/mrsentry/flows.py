@@ -46,6 +46,7 @@ class FlowResult:
     artifacts: list[Path] = field(default_factory=list)
     threads: list[ThreadCheck] | None = None
     replies: ReplyReport | None = None
+    usage: dict = field(default_factory=dict)
     messages: list[str] = field(default_factory=list)
 
 
@@ -255,6 +256,31 @@ def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any =
         if temp:
             repo.cleanup()
         gl.close()
+
+
+def local_review_flow(s: Settings, *, repo_path: str | None = None, base: str = "",
+                      staged: bool = False) -> tuple[FlowResult, Any]:
+    """Review local changes (no GitLab): returns the result and the LocalChanges that were reviewed."""
+    from .local import local_changes, toplevel
+    from .repo import Repo
+
+    res = FlowResult()
+    root = toplevel(repo_path or ".")
+    changes = local_changes(Repo.open(root), base=base, staged=staged)
+    s, warns = apply_repo_config(s, root)
+    res.messages += warns
+    if not changes.files:
+        res.messages.append(f"nothing to review: no {'staged ' if staged else ''}changes against {changes.base}")
+        return res, changes
+    cfg = s.review.model_copy(update={"guide": False, "incremental": False})
+    llm = make_llm(s)
+    title = changes.commits[0] if changes.commits else changes.branch
+    desc = "Commits on this branch:\n" + "\n".join(f"- {c}" for c in changes.commits) if changes.commits else ""
+    res.review = ReviewEngine(cfg, llm, root).run(changes.files, title=title, description=desc)
+    res.usage = llm.usage.as_dict()
+    if _fails(res.review.max_severity(), s.output.fail_on):
+        res.exit_code = 1
+    return res, changes
 
 
 def threads_flow(s: Settings, *, repo_path: str | None = None) -> FlowResult:

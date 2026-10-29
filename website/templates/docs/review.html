@@ -96,6 +96,20 @@
 </ul>
 <p>High and critical findings, secrets and comments already posted are never dropped. Nothing is stored outside GitLab, so deleting the comments resets what mrsentry learned. Turn this off with <code>review.feedback.enabled: false</code>.</p>
 
+<h2 id="local">Review before you push</h2>
+<p><code>mrsentry review --local</code> runs the same review on your machine. It needs an LLM but no GitLab token. It compares your branch with the merge base of <code>--base</code> (by default <code>origin/HEAD</code>, then <code>main</code> or <code>master</code>), and includes:</p>
+<ul>
+  <li>commits that aren't on the base yet;</li>
+  <li>uncommitted edits;</li>
+  <li>new files git doesn't track yet, unless they're ignored.</li>
+</ul>
+<p><code>--staged</code> reviews only what's staged. Results print to the terminal, or use <code>--format json</code> or <code>--format markdown</code>. <code>--fail-on high</code> exits 1 when there are high or critical findings.</p>
+<p>Secret detection, pattern rules, guidelines and redaction all apply. Steps that need GitLab are skipped: the reviewer guide, labels, replies, feedback and linked issues.</p>
+<pre><code>mrsentry hook install                         <span class="c"># pre-push: review the branch, block on high+</span>
+mrsentry hook install --type pre-commit --fail-on critical
+mrsentry hook uninstall                       <span class="c"># removes only a hook mrsentry wrote</span></code></pre>
+<p>The hook blocks only when there are findings at or above the threshold. If the review can't run, for example because there are no LLM credentials or you're offline, it prints a warning and lets the push through. <code>git push --no-verify</code> skips it once. An existing hook that mrsentry didn't write is never replaced without <code>--force</code>.</p>
+
 <h2 id="labels">Labels, alerts and descriptions</h2>
 <ul>
   <li><b>Labels</b> (<code>labels.*</code>). After each review the MR gets one verdict label: <code>mrsentry::looks-good</code>, <code>mrsentry::minor-issues</code> or <code>mrsentry::changes-requested</code>. It also gets <code>mrsentry-security</code> while there are high or critical security findings or image CVEs. mrsentry only adds and removes its own labels, and GitLab creates them the first time they're used. Change the prefix with <code>labels.prefix</code>.</li>

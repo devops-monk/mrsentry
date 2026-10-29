@@ -20,7 +20,7 @@ from .config import (
     load_settings,
     redacted_dump,
 )
-from .errors import ExitCode, MrsentryError
+from .errors import ConfigError, ExitCode, MrsentryError
 
 app = typer.Typer(add_completion=False, no_args_is_help=True, rich_markup_mode=None,
                   help="AI merge-request review for GitLab + AWS ECR vulnerability auto-fix.")
@@ -28,10 +28,12 @@ config_app = typer.Typer(no_args_is_help=True, help="Inspect and document config
 run_app = typer.Typer(no_args_is_help=True, help="Orchestrated pipeline flows.")
 ecr_app = typer.Typer(no_args_is_help=True, help="ECR helpers.")
 guidelines_app = typer.Typer(no_args_is_help=True, help="Team guideline packs.")
+hook_app = typer.Typer(no_args_is_help=True, help="Git hooks that run a local review before you push or commit.")
 app.add_typer(config_app, name="config")
 app.add_typer(run_app, name="run")
 app.add_typer(ecr_app, name="ecr")
 app.add_typer(guidelines_app, name="guidelines")
+app.add_typer(hook_app, name="hook")
 
 log = logging.getLogger("mrsentry")
 
@@ -155,9 +157,43 @@ def review(config: str | None = ConfigOpt, mr_url: str | None = MrUrlOpt, projec
            dry_run: bool | None = DryRunOpt, output_dir: str | None = OutDirOpt, fail_on: str | None = FailOnOpt,
            model: str | None = ModelOpt,
            full: bool = typer.Option(False, "--full", help="Re-review every file (ignore incremental cache)."),
+           local: bool = typer.Option(False, "--local", help="Review your local branch (commits, uncommitted and "
+                                      "new files) against the base branch and print the result. No GitLab needed."),
+           base: str = typer.Option("", "--base", help="With --local: compare against this ref (default "
+                                    "origin/HEAD, then main/master)."),
+           staged: bool = typer.Option(False, "--staged", help="With --local: review only staged changes."),
+           fmt: str = typer.Option("pretty", "--format", help="With --local: pretty | json | markdown."),
            verbose: bool = VerboseOpt) -> None:
-    """Review a GitLab merge request with full-repo context and post inline comments + overview."""
+    """Review a GitLab merge request with full-repo context and post inline comments + overview.
+
+    With --local, review your changes before pushing instead.
+    """
+    def go_local() -> int:
+        s = _settings(config, _overrides(fail_on=fail_on), verbose, model)
+        from .flows import local_review_flow
+        from .local import render_terminal
+        from .report import review_json
+
+        res, changes = local_review_flow(s, repo_path=repo_path, base=base, staged=staged)
+        for m in res.messages:
+            typer.echo(f"• {m}", err=True)
+        if res.review is None:
+            return 0
+        if fmt == "json":
+            typer.echo(json.dumps({"base": changes.base, "base_sha": changes.base_sha, "branch": changes.branch,
+                                   **review_json(res.review), "llm_usage": res.usage}, indent=2))
+        elif fmt == "markdown":
+            from .report import render_overview
+
+            typer.echo(render_overview(review=res.review, publish=None, head_sha=changes.head_sha,
+                                       usage=res.usage))
+        else:
+            typer.echo(render_terminal(res.review, changes, usage=res.usage))
+        return res.exit_code
+
     def go() -> int:
+        if local:
+            return go_local()
         extra = {"review.incremental": False} if full else None
         s = _settings(config, _overrides(mr_url=mr_url, project=project, mr=mr, gitlab_url=gitlab_url,
                                          dry_run=dry_run, out_dir=output_dir, fail_on=fail_on, extra=extra),
@@ -348,6 +384,39 @@ def config_show(config: str | None = ConfigOpt, repo_dir: str | None = typer.Opt
             typer.echo(f"warning: {w}", err=True)
         data = redacted_dump(s)
         typer.echo(json.dumps(data, indent=2) if fmt == "json" else yaml.safe_dump(data, sort_keys=False))
+        return 0
+    _run(go)
+
+
+HookKindOpt = typer.Option("pre-push", "--type", help="pre-push (review the branch) or pre-commit (staged only).")
+
+
+@hook_app.command("install")
+def hook_install(kind: str = HookKindOpt,
+                 fail_on: str = typer.Option("high", "--fail-on", help="Block on findings at or above this."),
+                 force: bool = typer.Option(False, "--force", help="Replace a hook not written by mrsentry."),
+                 repo_dir: str = typer.Option(".", "--repo-dir", help="Repository to install into.")) -> None:
+    """Install a git hook that runs `mrsentry review --local`. It only blocks on findings, never on errors."""
+    def go() -> int:
+        from .config import Severity
+        from .local import install_hook, toplevel
+
+        if kind not in ("pre-push", "pre-commit"):
+            raise ConfigError("--type must be pre-push or pre-commit")
+        path = install_hook(toplevel(repo_dir), kind, fail_on=Severity.parse(fail_on).value, force=force)
+        typer.echo(f"installed {path}")
+        return 0
+    _run(go)
+
+
+@hook_app.command("uninstall")
+def hook_uninstall(kind: str = HookKindOpt,
+                   repo_dir: str = typer.Option(".", "--repo-dir", help="Repository to remove it from.")) -> None:
+    """Remove a hook installed by mrsentry (other hooks are left alone)."""
+    def go() -> int:
+        from .local import toplevel, uninstall_hook
+
+        typer.echo("removed" if uninstall_hook(toplevel(repo_dir), kind) else "no mrsentry hook found")
         return 0
     _run(go)
 

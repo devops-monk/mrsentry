@@ -16,6 +16,7 @@
 - 🏷️ **Labels.** The MR gets `mrsentry::looks-good`, `mrsentry::minor-issues` or `mrsentry::changes-requested`, plus `mrsentry-security` while serious security findings or image CVEs remain, so boards and filters can use them.
 - 📣 **Slack / Teams alerts.** Set `MRSENTRY_NOTIFY_WEBHOOK` to a Slack, Teams or generic JSON webhook and you're told about new critical findings and CVEs, once per issue. Scheduled scans send a digest.
 - ✍️ **Descriptions for empty MRs.** When the author left the description empty, mrsentry suggests one in the overview (What, Why, How to test). With `review.describe: fill` it fills it in, but never replaces what the author wrote.
+- 💻 **Local review.** `mrsentry review --local` runs the same review on your branch before you push: your commits, uncommitted edits and new files against the base branch, printed in the terminal (or as JSON/Markdown). `mrsentry hook install` adds a pre-push or pre-commit hook that blocks only on findings, never because the review couldn't run.
 - 🧵 **Reviewer-thread check.** Optionally checks each open thread a person started against the code changed since the comment, and lists the ones that still look unaddressed. As a merge gate (`mrsentry threads`), it fails the job until they are fixed. It never resolves people's threads.
 - 🔐 **ECR-aware security.**
   - Pulls High/Critical findings and detects how each repository is scanned: basic or enhanced (Amazon Inspector), and scan-on-push or continuous.
@@ -60,6 +61,14 @@ mrsentry review --mr-url https://gitlab.example.com/group/app/-/merge_requests/4
 ```
 
 Drop `--dry-run` to post. Add `--image <ecr-repo>` to `mrsentry run mr` to include container vulnerabilities.
+
+**Before you push**, review your own branch locally (no GitLab token needed, only the LLM):
+
+```bash
+mrsentry review --local                  # commits + uncommitted + new files vs origin/main, printed in the terminal
+mrsentry review --local --staged         # only what you're about to commit
+mrsentry hook install                    # pre-push hook: blocks on high+ findings (git push --no-verify skips)
+```
 
 ## Installation
 
@@ -228,6 +237,8 @@ mrsentry run mr          [--image ...] [--fix-when on_success|manual] [--child-i
 mrsentry run scheduled   --image ... [--target-branch B]
 mrsentry ecr status      --image ...
 mrsentry doctor          [--offline] [--no-llm]
+mrsentry review --local  [--base origin/main] [--staged] [--format pretty|json|markdown] [--fail-on high]
+mrsentry hook install    [--type pre-push|pre-commit] [--fail-on high] [--force]   # and: mrsentry hook uninstall
 mrsentry threads         --mr-url URL            # exit 1 if open reviewer threads look unaddressed (merge gate)
 mrsentry clear           --mr-url URL            # remove all mrsentry notes/drafts from an MR
 mrsentry guidelines test [--repo-dir .]        # check pattern rules against their bad/good examples (no LLM)

@@ -98,6 +98,15 @@ A repo can also commit `.mrsentry.yml` to tune review behaviour: categories, exc
 - **Tokens stay out of the repo:** registry tokens are written only to user-level config: `~/.npmrc`, `~/.gradle/gradle.properties` and pip config. A fix commit therefore can't include them.
 - **Maven:** the build sees `CODEARTIFACT_AUTH_TOKEN`, which is what `settings.xml` files usually read.
 
+## Review on your laptop before pushing
+
+```bash
+pip install "mrsentry @ git+https://git.tech.theverygroup.com/ai-pioneers/aip-tech-experience/mrsentry.git@v0.1.0"
+export AZURE_OPENAI_API_ENDPOINT=... AZURE_OPENAI_API_KEY=... AZURE_OPENAI_API_DEPLOYMENT_NAME=...
+mrsentry review --local            # your branch vs origin/main, printed in the terminal
+mrsentry hook install              # optional: pre-push hook, blocks only on high+ findings
+```
+
 ## Replies and reactions
 
 - **Replies:** when someone replies in an mrsentry thread, the next `mrsentry-review` run answers it. GitLab doesn't start pipelines for comments, so push again or re-run the job to get the answer straight away.
