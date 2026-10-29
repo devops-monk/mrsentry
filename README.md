@@ -53,7 +53,8 @@
 ## Quick start
 
 ```bash
-curl -fsSL https://mrsentry.devops-monk.com/install.sh | sh
+git clone https://gitlab.example.com/platform/mrsentry.git
+sh mrsentry/install.sh                      # or your own mirror of this repo
 
 export GITLAB_TOKEN=glpat-xxxx                   # bot token: api + write_repository
 export ANTHROPIC_API_KEY=sk-ant-xxxx             # or any provider, see below
@@ -74,9 +75,10 @@ mrsentry hook install                    # pre-push hook: blocks on high+ findin
 
 | Method | Command |
 |---|---|
-| Installer (Debian/Ubuntu/AL2/AL2023/RHEL/macOS) | `curl -fsSL https://mrsentry.devops-monk.com/install.sh \| sh` |
-| uv | `uv tool install mrsentry` |
-| pipx | `pipx install mrsentry` |
+| Clone + installer (Debian/Ubuntu/AL2/AL2023/RHEL/macOS) | `git clone https://gitlab.example.com/platform/mrsentry.git && sh mrsentry/install.sh` |
+| uv, from git | `uv tool install git+https://gitlab.example.com/platform/mrsentry.git@v0.1.0` |
+| pipx, from git | `pipx install git+https://gitlab.example.com/platform/mrsentry.git@v0.1.0` |
+| Installer without a clone | `curl -fsSL https://mrsentry.devops-monk.com/install.sh \| MRSENTRY_REPO=<git url> MRSENTRY_VERSION=v0.1.0 sh` |
 | Docker (review + scan) | `docker build -f docker/Dockerfile --target slim -t mrsentry:slim .` |
 | Docker (everything: JDK17, Maven, Gradle, Node 20 + pnpm/yarn, Poetry, uv, Trivy) | `docker build -f docker/Dockerfile --target full -t mrsentry:full .` |
 
@@ -84,8 +86,9 @@ mrsentry hook install                    # pre-push hook: blocks on high+ findin
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `MRSENTRY_VERSION` | latest | Version to install from PyPI, e.g. `0.1.0`. |
-| `MRSENTRY_SOURCE` | `mrsentry` (or `mrsentry==$MRSENTRY_VERSION`) from PyPI | Any pip requirement, wheel URL/path, or source directory. |
+| `MRSENTRY_REPO` | — | Git repository to install from when not run from a clone (https, or `ssh://` for private repos). |
+| `MRSENTRY_VERSION` | default branch | Tag or branch of `MRSENTRY_REPO`, e.g. `v0.1.0`. |
+| `MRSENTRY_SOURCE` | the clone, or `MRSENTRY_REPO` | Anything uv can install instead: a source directory, a wheel URL/path, or `mrsentry==0.1.0` with an internal index. |
 | `MRSENTRY_INDEX_URL` | — | Extra index: internal PyPI, Nexus, Artifactory or the GitLab PyPI registry. |
 | `MRSENTRY_SHA256` | — | Expected checksum of a wheel source, verified before install. |
 | `MRSENTRY_EXTRAS` | — | E.g. `treesitter` for AST-accurate context extraction. |

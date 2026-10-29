@@ -1,13 +1,15 @@
 #!/bin/sh
 # mrsentry installer for Debian/Ubuntu, Amazon Linux 2 / 2023, RHEL-likes and macOS.
 #
-#   curl -fsSL https://mrsentry.devops-monk.com/install.sh | sh
+#   git clone <your mrsentry repo> && sh mrsentry/install.sh          # installs that checkout
+#   curl -fsSL https://mrsentry.devops-monk.com/install.sh | MRSENTRY_REPO=<git url> sh
 #
 # Environment:
-#   MRSENTRY_VERSION      version to install from PyPI (default: latest)
-#   MRSENTRY_SOURCE       pip requirement to install. Default: mrsentry (or mrsentry==$MRSENTRY_VERSION)
-#                         e.g. a git+https URL, a wheel URL/path, or a source directory; use MRSENTRY_INDEX_URL
-#                         for an internal PyPI / GitLab registry.
+#   MRSENTRY_REPO         git repository to install from when not run from a clone
+#                         (https or ssh://git@host/group/mrsentry.git; uses your normal git credentials)
+#   MRSENTRY_VERSION      tag or branch to install from MRSENTRY_REPO, e.g. v0.1.0 (default: its default branch)
+#   MRSENTRY_SOURCE       anything uv can install instead: a source directory, a wheel URL/path, or a
+#                         requirement such as "mrsentry==0.1.0" with MRSENTRY_INDEX_URL.
 #   MRSENTRY_INDEX_URL    extra package index (Nexus/Artifactory/GitLab PyPI registry)
 #   MRSENTRY_SHA256       expected sha256 when MRSENTRY_SOURCE is a wheel URL/path (verified before install)
 #   MRSENTRY_EXTRAS       pip extras, e.g. "treesitter"
@@ -16,10 +18,16 @@
 set -eu
 
 VERSION="${MRSENTRY_VERSION:-}"
+REPO="${MRSENTRY_REPO:-https://github.com/devops-monk/mrsentry.git}"
 PY="${MRSENTRY_PYTHON:-3.12}"
 EXTRAS="${MRSENTRY_EXTRAS:-}"
 if [ "$(id -u)" = "0" ]; then BIN_DIR="${MRSENTRY_INSTALL_DIR:-/usr/local/bin}"; else BIN_DIR="${MRSENTRY_INSTALL_DIR:-$HOME/.local/bin}"; fi
-SOURCE="${MRSENTRY_SOURCE:-mrsentry${VERSION:+==$VERSION}}"
+here="$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)"
+case "$0" in
+  *install.sh) [ -z "${MRSENTRY_SOURCE:-}" ] && [ -f "$here/pyproject.toml" ] \
+               && grep -q '^name = "mrsentry"' "$here/pyproject.toml" && MRSENTRY_SOURCE="$here";;   # run from a clone
+esac
+SOURCE="${MRSENTRY_SOURCE:-git+$REPO${VERSION:+@$VERSION}}"
 
 say() { printf '\033[1;34m[mrsentry]\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m[mrsentry] error:\033[0m %s\n' "$*" >&2; exit 1; }
@@ -86,8 +94,13 @@ if [ -n "$glibc" ] && [ "$(printf '%s\n2.28\n' "$glibc" | sort -V | head -1)" !=
     git+*|/*|./*|http*://*.tar.gz)
       wdir="$(mktemp -d)"
       src="$SOURCE"
-      case "$src" in git+*) src="${src#git+}"; git clone -q --depth 1 --branch "${src##*@}" "${src%@*}" "$wdir/src" \
-                              || git clone -q "${src%@*}" "$wdir/src"; src="$wdir/src";; esac
+      case "$src" in git+*)
+        url="${src#git+}"; ref=""
+        case "${url##*/}" in *@*) ref="${url##*@}"; url="${url%@*}";; esac   # @ref only after the last /
+        if [ -n "$ref" ]; then git clone -q --depth 1 --branch "$ref" "$url" "$wdir/src"
+        else git clone -q --depth 1 "$url" "$wdir/src"; fi
+        src="$wdir/src";;
+      esac
       uv build -q --wheel --python "$PY" -o "$wdir/dist" "$src"
       wheel="$(ls "$wdir"/dist/*.whl | head -1)";;
     *) wheel="";;

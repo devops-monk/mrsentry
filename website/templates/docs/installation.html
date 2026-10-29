@@ -1,16 +1,20 @@
 {% extends "doc.html" %}
 {% block title %}Installation · mrsentry{% endblock %}
-{% block description %}Install mrsentry on Debian, Ubuntu, Amazon Linux 2/2023, RHEL or macOS, with uv, pipx or Docker.{% endblock %}
+{% block description %}Install mrsentry from your own git server on Debian, Ubuntu, Amazon Linux 2/2023, RHEL or macOS, with the installer, uv, pipx or Docker.{% endblock %}
 {% block content %}
 <h1>Installation</h1>
-<p class="lead">mrsentry is a Python 3.11+ command-line tool. The installer provisions its own Python, so it works the same on every distro your runners use.</p>
+<p class="lead">mrsentry is a Python 3.11+ command-line tool that installs straight from its git repository. There is no package registry to set up, and the installer provisions its own Python, so it works the same on every distro your runners use.</p>
+
+<h2 id="host">Host the repository yourself</h2>
+<p>Keep a copy of the mrsentry repository on your own git server, for example as <code>platform/mrsentry</code> in GitLab, and tag releases such as <code>v0.1.0</code>. Everyone installs from there with the git access they already have, and your CI builds the Docker image from the same project. The examples below use <code>https://gitlab.example.com/platform/mrsentry.git</code>; swap in yours.</p>
+<div class="callout"><p><b>Private repository?</b> Installs use your normal git credentials: an SSH key (<code>ssh://git@gitlab.example.com/platform/mrsentry.git</code>) or a git credential helper. Never put a token in the URL, because it ends up in shell history and logs.</p></div>
 
 <h2 id="methods">Choose a method</h2>
 <div class="table-wrap"><table>
   <tr><th>Method</th><th>Command</th><th>Best for</th></tr>
-  <tr><td>Installer</td><td><code>curl -fsSL https://mrsentry.devops-monk.com/install.sh | sh</code></td><td>Runners, VMs, laptops</td></tr>
-  <tr><td>uv</td><td><code>uv tool install mrsentry</code></td><td>Developers who already use uv</td></tr>
-  <tr><td>pipx</td><td><code>pipx install mrsentry</code></td><td>Developers who already use pipx</td></tr>
+  <tr><td>Clone and install</td><td><code>git clone https://gitlab.example.com/platform/mrsentry.git</code><br><code>sh mrsentry/install.sh</code></td><td>Runners, VMs, laptops (recommended)</td></tr>
+  <tr><td>uv, from git</td><td><code>uv tool install git+https://gitlab.example.com/platform/mrsentry.git@v0.1.0</code></td><td>Developers who already use uv</td></tr>
+  <tr><td>pipx, from git</td><td><code>pipx install git+https://gitlab.example.com/platform/mrsentry.git@v0.1.0</code></td><td>Developers who already use pipx</td></tr>
   <tr><td>Docker, <code>slim</code></td><td><code>docker build -f docker/Dockerfile --target slim -t mrsentry:slim .</code></td><td>Review and scan jobs</td></tr>
   <tr><td>Docker, <code>full</code></td><td><code>docker build -f docker/Dockerfile --target full -t mrsentry:full .</code></td><td>Fix jobs that need build toolchains</td></tr>
 </table></div>
@@ -21,22 +25,23 @@
   <li>Installs <code>git</code>, <code>curl</code> and <code>tar</code> if they're missing (apt, dnf, yum or apk).</li>
   <li>Installs <a href="https://docs.astral.sh/uv/">uv</a>, which provides an isolated, managed Python.</li>
   <li>Optionally verifies a checksum.</li>
-  <li>Installs mrsentry as an isolated tool and links the <code>mrsentry</code> command.</li>
+  <li>Installs mrsentry as an isolated tool and links the <code>mrsentry</code> command. Run from a clone, it installs that checkout. Otherwise it installs from <code>MRSENTRY_REPO</code>.</li>
 </ol>
 <p>Run as root, it installs to <code>/usr/local/bin</code>. Otherwise it installs to <code>~/.local/bin</code>.</p>
 <div class="table-wrap"><table>
   <tr><th>Variable</th><th>Default</th><th>Meaning</th></tr>
-  <tr><td><code>MRSENTRY_VERSION</code></td><td>latest</td><td>Version to install from PyPI, such as <code>0.1.0</code>.</td></tr>
-  <tr><td><code>MRSENTRY_SOURCE</code></td><td><code>mrsentry</code> from PyPI</td><td>Any pip requirement, wheel URL/path or source directory, e.g. <code>mrsentry==0.1.0</code> from your internal index.</td></tr>
-  <tr><td><code>MRSENTRY_INDEX_URL</code></td><td>—</td><td>Extra package index: Nexus, Artifactory or the GitLab PyPI registry.</td></tr>
+  <tr><td><code>MRSENTRY_REPO</code></td><td>—</td><td>Git repository to install from when the installer isn't run from a clone (https or <code>ssh://</code>).</td></tr>
+  <tr><td><code>MRSENTRY_VERSION</code></td><td>default branch</td><td>Tag or branch of <code>MRSENTRY_REPO</code>, such as <code>v0.1.0</code>.</td></tr>
+  <tr><td><code>MRSENTRY_SOURCE</code></td><td>the clone, or <code>MRSENTRY_REPO</code></td><td>Anything else uv can install: a source directory or a wheel URL/path. A requirement such as <code>mrsentry==0.1.0</code> also works if you do run an internal package index.</td></tr>
+  <tr><td><code>MRSENTRY_INDEX_URL</code></td><td>—</td><td>Only for that case: the internal index (Nexus, Artifactory, GitLab package registry).</td></tr>
   <tr><td><code>MRSENTRY_SHA256</code></td><td>—</td><td>Expected checksum of a wheel source, verified before install.</td></tr>
   <tr><td><code>MRSENTRY_EXTRAS</code></td><td>—</td><td>Optional extras. <code>treesitter</code> enables precise, syntax-aware extraction of the code around each change.</td></tr>
   <tr><td><code>MRSENTRY_PYTHON</code></td><td><code>3.12</code></td><td>Python version uv provisions.</td></tr>
   <tr><td><code>MRSENTRY_INSTALL_DIR</code></td><td><code>/usr/local/bin</code> or <code>~/.local/bin</code></td><td>Where the command is linked.</td></tr>
 </table></div>
-<pre><code><span class="c"># pin a version and install from an internal index</span>
+<pre><code><span class="c"># install a tag without keeping a clone around</span>
 curl -fsSL https://mrsentry.devops-monk.com/install.sh \
-  | MRSENTRY_SOURCE="mrsentry==0.1.0" MRSENTRY_INDEX_URL=https://nexus.example.com/repository/pypi/simple sh</code></pre>
+  | MRSENTRY_REPO=ssh://git@gitlab.example.com/platform/mrsentry.git MRSENTRY_VERSION=v0.1.0 sh</code></pre>
 
 <h2 id="distros">Distribution notes</h2>
 <div class="table-wrap"><table>
@@ -75,8 +80,9 @@ mrsentry doctor --offline     <span class="c"># local checks only</span>
 mrsentry doctor               <span class="c"># + GitLab, LLM and AWS checks</span></code></pre>
 
 <h2 id="upgrade">Upgrade or uninstall</h2>
-<pre><code><span class="c"># upgrade: re-run the installer (optionally with MRSENTRY_VERSION=X.Y.Z)</span>
-curl -fsSL https://mrsentry.devops-monk.com/install.sh | sh
+<pre><code><span class="c"># upgrade: pull the new tag and re-run the installer</span>
+git -C mrsentry fetch --tags &amp;&amp; git -C mrsentry checkout v0.2.0
+sh mrsentry/install.sh
 <span class="c"># uninstall</span>
 uv tool uninstall mrsentry</code></pre>
 {% endblock %}

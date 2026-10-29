@@ -17,9 +17,10 @@
 <h2 id="steps">Five-minute setup</h2>
 <ol class="steps">
   <li><b>Install</b>
-    <p>On Debian, Ubuntu, Amazon Linux, RHEL or macOS:</p>
-    <pre><code>curl -fsSL https://mrsentry.devops-monk.com/install.sh | sh</code></pre>
-    <p>The installer brings its own Python 3.12, so the system Python doesn't matter. Other options, including Docker images, are in <a href="installation.html">Installation</a>.</p>
+    <p>Clone your copy of the mrsentry repository and run its installer. This works on Debian, Ubuntu, Amazon Linux, RHEL and macOS:</p>
+    <pre><code>git clone https://gitlab.example.com/platform/mrsentry.git
+sh mrsentry/install.sh</code></pre>
+    <p>The installer brings its own Python 3.12, so the system Python doesn't matter. Nothing is downloaded from a package registry. Other options, including Docker images, are in <a href="installation.html">Installation</a>.</p>
   </li>
   <li><b>Create a GitLab token</b>
     <p>Use a <b>project or group access token</b>, or a bot user's personal access token, with scopes <code>api</code> and <code>write_repository</code> and the <b>Developer</b> role or higher. The built-in <code>CI_JOB_TOKEN</code> can't post comments or push, so it won't work.</p>
