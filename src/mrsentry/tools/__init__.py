@@ -12,12 +12,12 @@ Every path is resolved and must stay inside the sandbox root; symlinks escaping 
 from __future__ import annotations
 
 import fnmatch
-import json
 import os
 import re
 import shlex
 import shutil
 import subprocess
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -336,20 +336,29 @@ class ToolRegistry:
         tool = self.tools.get(name)
         if not tool:
             return f"ERROR: unknown tool {name!r}. Available: {', '.join(self.tools)}"
-        entry: dict[str, Any] = {"tool": name, "args": {k: (v if len(str(v)) < 300 else str(v)[:300] + "...")
-                                                        for k, v in (args or {}).items()}}
+        entry: dict[str, Any] = {"tool": name, "toolset": tool.toolset,
+                                 "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                 "args": {k: (v if len(str(v)) < 300 else str(v)[:300] + "...")
+                                          for k, v in (args or {}).items()}}
+        t0 = time.monotonic()
         try:
             out = tool.func(**(args or {}))
             entry["ok"] = True
         except ToolError as e:
             out = f"ERROR: {e}"
             entry["ok"] = False
+            entry["error"] = str(e)[:300]
         except TypeError as e:
             out = f"ERROR: bad arguments: {e}"
             entry["ok"] = False
+            entry["error"] = f"bad arguments: {e}"[:300]
+        entry["ms"] = round((time.monotonic() - t0) * 1000)
+        if name == "run_shell" and (m := re.match(r"exit=(-?\d+)", out)):
+            entry["exit"] = int(m.group(1))
         entry["output_chars"] = len(out)
         self.sandbox.log.append(entry)
         return out
 
-    def audit_json(self) -> str:
-        return json.dumps(self.sandbox.log, indent=1)
+    def audit_log(self) -> list[dict]:
+        """Every call made through this registry, in order (arguments clipped, outputs not stored)."""
+        return self.sandbox.log

@@ -282,6 +282,9 @@ class OutputConfig(_Model):
     formats: list[str] = Field(default_factory=lambda: ["json", "codequality", "dotenv", "markdown"],
                                description="Artifacts to write: json, markdown, sarif, codequality, dotenv.")
     save_llm_transcripts: bool = Field(False, description="Store every prompt/response for audit (may hold code).")
+    save_tool_audit: bool = Field(True, description="Write every tool call the AI makes (tool, arguments clipped to "
+                                  "300 characters, time, exit code; secrets redacted) to <dir>/tool-audit/, one JSON "
+                                  "file per AI session.")
     fail_on: Severity | None = Field(None, description="Exit 1 if any finding/vuln >= this severity.")
 
 

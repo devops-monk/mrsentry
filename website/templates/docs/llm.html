@@ -126,6 +126,7 @@ MRSENTRY_LLM__MAX_COST_USD_PER_RUN=2</code></pre>
 <ul>
   <li>The overview note's <i>Run details</i> shows the models used, input/output tokens and the estimated cost.</li>
   <li><code>output.save_llm_transcripts: true</code> stores every prompt and response under <code>mrsentry-out/llm-transcripts/</code> for audit. The transcripts contain code, so treat the artifacts accordingly.</li>
+  <li>Every tool call the model makes is written to <code>mrsentry-out/tool-audit/</code> (on by default; <a href="fixing.html#audit">what's in it</a>).</li>
   <li>Check connectivity with <code>mrsentry doctor</code>, which sends a one-word prompt to the review profile.</li>
 </ul>
 {% endblock %}

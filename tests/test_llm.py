@@ -117,3 +117,48 @@ def test_litellm_missing_mcp_module_is_bypassed():
 
     assert LLM(cfg(), completion_fn=fn).structured("review", [], Out).answer == 1
     assert seen == [None, True]
+
+
+def test_tool_audit_written_per_session(tmp_path):
+    import json
+
+    from mrsentry.tools import Sandbox, build_tools
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "a.py").write_text("x = 1\n")
+    tools = build_tools(Sandbox(repo, shell_allowlist=["python3"]), {"read", "shell"})
+    fake = ScriptedLLM([
+        response(calls=[tool_call("read_file", {"path": "a.py"}),
+                        tool_call("read_file", {"path": "../outside"}, id="c2"),
+                        tool_call("run_shell", {"command": "python3 -c 'raise SystemExit(3)'"}, id="c3"),
+                        tool_call("grep", {"pattern": "AKIAABCDEFGHIJKLMNOP"}, id="c4")]),
+        response(calls=[tool_call("submit", {"answer": 1}, id="c5")])])
+    audit = tmp_path / "out" / "tool-audit"
+    llm = LLM(cfg(), completion_fn=fake, audit_dir=audit)
+    assert llm.structured("fix_repair", [], Out, tools=tools, max_steps=3).answer == 1
+
+    doc = json.loads((audit / "0001-fix_repair.json").read_text())
+    assert doc["outcome"] == "submitted" and doc["tool_calls"] == 4
+    read, escape, shell, grep = doc["calls"]
+    assert read["tool"] == "read_file" and read["ok"] and read["toolset"] == "read" and "ms" in read
+    assert not escape["ok"] and escape["error"]
+    assert shell["exit"] == 3 and shell["toolset"] == "shell"
+    assert "AKIAABCDEFGHIJKLMNOP" not in json.dumps(grep)      # secrets are redacted in the audit
+
+    # a second session only records its own calls, and a failed session is still written
+    llm._completion = ScriptedLLM([response(calls=[tool_call("list_dir", {})]), response(content="no")])
+    with pytest.raises(LLMError):
+        llm.structured("fix_repair", [], Out, tools=tools, max_steps=2)
+    doc2 = json.loads((audit / "0002-fix_repair.json").read_text())
+    assert doc2["outcome"] == "error" and [c["tool"] for c in doc2["calls"]] == ["list_dir"]
+
+
+def test_no_audit_without_dir(tmp_path):
+    from mrsentry.tools import Sandbox, build_tools
+
+    tools = build_tools(Sandbox(tmp_path), {"read"})
+    fake = ScriptedLLM([response(calls=[tool_call("list_dir", {})]),
+                        response(calls=[tool_call("submit", {"answer": 2}, id="c2")])])
+    assert LLM(cfg(), completion_fn=fake).structured("review", [], Out, tools=tools, max_steps=3).answer == 2
+    assert not list(tmp_path.rglob("tool-audit"))

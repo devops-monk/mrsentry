@@ -26,8 +26,9 @@ def gitlab_client(s: Settings) -> GitLabClient:
 
 
 def make_llm(s: Settings, out_dir: Path | None = None) -> LLM:
-    tdir = (Path(out_dir or s.output.dir) / "llm-transcripts") if s.output.save_llm_transcripts else None
-    return LLM(s.llm, transcript_dir=tdir)
+    base = Path(out_dir or s.output.dir)
+    return LLM(s.llm, transcript_dir=base / "llm-transcripts" if s.output.save_llm_transcripts else None,
+               audit_dir=base / "tool-audit" if s.output.save_tool_audit else None)
 
 
 def require_project(s: Settings) -> str:

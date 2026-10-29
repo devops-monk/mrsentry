@@ -399,6 +399,7 @@ In CI, `CI_SERVER_URL`, `CI_PROJECT_ID` and `CI_MERGE_REQUEST_IID` are picked up
 | `output.dir` | `MRSENTRY_OUTPUT__DIR` | str | `"mrsentry-out"` | Directory for JSON/SARIF/CodeQuality/dotenv artifacts. |
 | `output.formats` | `MRSENTRY_OUTPUT__FORMATS` | list | `["json", "codequality", "dotenv", "markdown"]` | Artifacts to write: json, markdown, sarif, codequality, dotenv. |
 | `output.save_llm_transcripts` | `MRSENTRY_OUTPUT__SAVE_LLM_TRANSCRIPTS` | bool | `false` | Store every prompt/response for audit (may hold code). |
+| `output.save_tool_audit` | `MRSENTRY_OUTPUT__SAVE_TOOL_AUDIT` | bool | `true` | Write every tool call the AI makes (tool, arguments clipped to 300 characters, time, exit code; secrets redacted) to <dir>/tool-audit/, one JSON file per AI session. |
 | `output.fail_on` | `MRSENTRY_OUTPUT__FAIL_ON` | mrsentry.config.Severity  or  None |  | Exit 1 if any finding/vuln >= this severity. |
 | `dry_run` | `MRSENTRY_DRY_RUN` | bool | `false` | Do everything except write to GitLab / push. |
 | `log_level` | `MRSENTRY_LOG_LEVEL` | str | `"INFO"` | DEBUG, INFO, WARNING, ERROR. |
@@ -429,6 +430,7 @@ Artifacts go to `mrsentry-out/` (`output.dir`):
 | `mrsentry.env` | dotenv: `MRSENTRY_REVIEW_FINDINGS`, `MRSENTRY_REVIEW_MAX_SEVERITY`, `MRSENTRY_FIXABLE`, `MRSENTRY_FIXABLE_COUNT`, `MRSENTRY_SCAN_STALE`, `MRSENTRY_SCAN_TYPE`, `MRSENTRY_SCAN_FREQUENCY`, `MRSENTRY_IMAGE_DIGEST`, `MRSENTRY_FIX_DELIVERED`, … |
 | `fix-pipeline.yml` | Generated child pipeline (`run mr`). |
 | `llm-transcripts/` | Every prompt and response, when `output.save_llm_transcripts: true`. |
+| `tool-audit/` | Every tool call the AI made, one JSON file per session (`0001-review.json`, `0002-fix_repair.json`…): tool, arguments, time, duration, exit code for `run_shell`, and whether the session submitted. On by default (`output.save_tool_audit`). |
 
 | Exit | Meaning |
 |---|---|

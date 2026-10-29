@@ -86,9 +86,28 @@
   <li><b>No credentials.</b> Commands run with the GitLab, AWS and LLM credentials removed from the environment. Private registry logins your build needs (for <code>settings.xml</code> or <code>.npmrc</code>) pass only if named in <code>fix.build_env_passthrough</code>.</li>
   <li><b>No pushing, no GitLab.</b> None of the tools can push or call the GitLab API. Only mrsentry's own code delivers the change.</li>
   <li><b>Bounded.</b> Every call has a timeout and an output cap, and a repair attempt is limited to a fixed number of tool calls.</li>
+  <li><b>Recorded.</b> Every call is written to the job's audit log, described below.</li>
   <li><b>Can't undo the fix.</b> After the repair, the full check runs again, versions included. If the AI reverted an upgrade or the build still fails, the MR opens as Draft with <code>mrsentry::needs-human</code> and the failure log.</li>
 </ul>
 <p>To keep fixes to version changes only, with no AI involved, set <code>fix.allow_llm_repair: false</code>.</p>
+
+<h3 id="audit">The audit log</h3>
+<p>Every tool call the AI makes, in code review and in repair, is written to <code>mrsentry-out/tool-audit/</code>, one JSON file per session (<code>0001-review.json</code>, <code>0002-fix_repair.json</code>…). The CI template keeps <code>mrsentry-out/</code> as a job artifact for 30 days, so after a run you can see exactly what the AI read, changed and ran: open the job, then <b>Browse</b> under <i>Job artifacts</i>.</p>
+<pre><code>{
+ "role": "fix_repair",
+ "outcome": "submitted",             <span class="c"># or "error" if the session failed</span>
+ "tool_calls": 3,
+ "calls": [
+  {"tool": "read_file", "toolset": "read", "at": "2026-10-29T09:14:02Z",
+   "args": {"path": "src/main/java/com/acme/OrderMapper.java"}, "ok": true, "ms": 2, "output_chars": 4182},
+  {"tool": "edit_file", "toolset": "write", "at": "2026-10-29T09:14:09Z",
+   "args": {"path": "src/main/java/com/acme/OrderMapper.java", "old_string": "…", "new_string": "…"},
+   "ok": true, "ms": 1, "output_chars": 61},
+  {"tool": "run_shell", "toolset": "shell", "at": "2026-10-29T09:14:10Z",
+   "args": {"command": "mvn -B -q verify"}, "ok": true, "ms": 48210, "exit": 0, "output_chars": 312}
+ ]
+}</code></pre>
+<p>Arguments are clipped to 300 characters and secrets are redacted. Tool output isn't stored, only its size; the file changes themselves are in the fix commit. Turn the log off with <code>output.save_tool_audit: false</code>. For the full prompts and responses as well, set <code>output.save_llm_transcripts: true</code>.</p>
 
 <h2 id="delivery">Delivery modes</h2>
 <figure>

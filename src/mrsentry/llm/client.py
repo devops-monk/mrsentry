@@ -88,10 +88,12 @@ def profile_kwargs(p: LLMProfile) -> dict[str, Any]:
 
 class LLM:
     def __init__(self, cfg: LLMConfig, transcript_dir: Path | None = None,
-                 completion_fn: Callable[..., Any] | None = None):
+                 completion_fn: Callable[..., Any] | None = None, audit_dir: Path | None = None):
         self.cfg = cfg
         self.usage = Usage()
         self.transcript_dir = transcript_dir
+        self.audit_dir = audit_dir
+        self._audit_seq = 0
         self._completion = completion_fn
         self._lock = threading.Lock()
         self._seq = 0
@@ -175,14 +177,44 @@ class LLM:
         (self.transcript_dir / f"{seq:04d}-{role}.json").write_text(
             json.dumps({"model": model, "request": safe, "response": out}, default=str, indent=1))
 
+    def _audit(self, role: str, calls: list[dict], outcome: str) -> None:
+        """One JSON file per agent session in audit_dir: the tools the model called, with what, and the outcome."""
+        if not self.audit_dir or not calls:
+            return
+        from ..review.secrets import redact  # late import: review imports llm
+        with self._lock:
+            self._audit_seq += 1
+            seq = self._audit_seq
+        try:
+            self.audit_dir.mkdir(parents=True, exist_ok=True)
+            doc = {"role": role, "outcome": outcome, "tool_calls": len(calls), "calls": calls}
+            (self.audit_dir / f"{seq:04d}-{role}.json").write_text(redact(json.dumps(doc, default=str, indent=1)))
+        except OSError as e:   # the audit must never break the run
+            log.warning("could not write tool audit: %s", e)
+
     # --- structured output -----------------------------------------------------------------------------------
     def structured(self, role: str, messages: list[dict], schema: type[T], *,
                    tool_name: str = "submit", tool_description: str = "Submit the final result.",
                    tools: Any = None, max_steps: int = 1) -> T:
         """Run an (optionally agentic) loop that must end with a call to `tool_name` matching `schema`.
 
-        `tools` is a ToolRegistry-like object exposing `.schemas()` and `.call(name, args) -> str`.
+        `tools` is a ToolRegistry-like object exposing `.schemas()` and `.call(name, args) -> str`, and
+        optionally `.audit_log()`; the calls made in this session are then written to `audit_dir`.
         """
+        audited = self.audit_dir is not None and hasattr(tools, "audit_log")
+        start = len(tools.audit_log()) if audited else 0
+        outcome = "error"
+        try:
+            result = self._structured(role, messages, schema, tool_name=tool_name,
+                                      tool_description=tool_description, tools=tools, max_steps=max_steps)
+            outcome = "submitted"
+            return result
+        finally:
+            if audited:
+                self._audit(role, tools.audit_log()[start:], outcome)
+
+    def _structured(self, role: str, messages: list[dict], schema: type[T], *, tool_name: str,
+                    tool_description: str, tools: Any, max_steps: int) -> T:
         submit = {"type": "function", "function": {"name": tool_name, "description": tool_description,
                                                    "parameters": _clean_schema(schema.model_json_schema())}}
         msgs = list(messages)

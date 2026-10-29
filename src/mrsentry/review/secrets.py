@@ -129,3 +129,6 @@ class RedactingTools:
 
     def call(self, name: str, args: dict) -> str:
         return redact(self.inner.call(name, args))
+
+    def audit_log(self) -> list[dict]:
+        return self.inner.audit_log()
