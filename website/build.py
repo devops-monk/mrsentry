@@ -298,13 +298,13 @@ def search_index(rendered: dict[str, str], config: list[dict], commands: list[di
 
 def reference_lookups(config: list[dict], commands: list[dict]) -> dict:
     """Template helpers that fail the build when a page names a config key or command that doesn't exist."""
-    keys = {r["key"] for s in config for r in s["rows"]}
+    defaults = {r["key"]: r["default"] for s in config for r in s["rows"]}
     ids = {c["name"]: c["id"] for c in commands}
 
     def cfg(key: str) -> dict:
-        if key not in keys:
+        if key not in defaults:
             raise SystemExit(f"template names unknown config key {key!r}")
-        return {"key": key, "env": env_var(key)}
+        return {"key": key, "env": env_var(key), "default": json.loads(defaults[key]) if defaults[key] else None}
 
     def cmd(name: str) -> dict:
         full = name if name.startswith("mrsentry ") else f"mrsentry {name}"

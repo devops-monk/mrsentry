@@ -24,7 +24,7 @@
 
 <h2 id="strategy">Choosing the fix</h2>
 <ol>
-  <li><b>Target version.</b> The smallest version listed as fixed that stays on the installed major line. Major upgrades happen only with <code>fix.allow_major_upgrades: true</code> or <code>--allow-major</code>.</li>
+  <li><b>Target version.</b> The fixed versions come from the scan (<a href="ecr.html#findings">which sources have them</a>). mrsentry picks the smallest one that stays on the installed major line: <code>jackson-databind 2.15.0</code> with fixes in 2.15.4 and 2.16.1 goes to <b>2.15.4</b>. Major upgrades happen only with <code>fix.allow_major_upgrades: true</code> or <code>--allow-major</code>; otherwise the report says the fix needs a major upgrade. A CVE with no published fix is reported as <i>no fix yet</i> and left alone.</li>
   <li><b>Direct dependency:</b> bump it in the manifest, keeping your range operator (<code>^</code>, <code>~</code>, <code>&gt;=</code>).</li>
   <li><b>Transitive dependency</b> with <code>fix.strategy: prefer-direct-upgrade</code> (the default): mrsentry checks registry metadata from Maven Central, npm and PyPI (or <code>fix.registry_mirrors</code>) for the smallest newer version of the <i>direct parent</i> that brings in a fixed version. If one exists, it bumps the parent.</li>
   <li><b>Otherwise, pin</b> the transitive version with the ecosystem's own override mechanism. Verification also falls back to a pin when a parent bump turns out not to fix it.</li>
@@ -58,6 +58,37 @@
   <li><b>AI repair</b><p>If a verify command fails and <code>fix.allow_llm_repair</code> is on, the <code>fix_repair</code> model gets the failure output and sandboxed tools: read and search, plus <code>edit_file</code>, <code>write_file</code> and <code>run_shell</code> limited to <code>fix.shell_allowlist</code>. It fixes compile or test breakage caused by the upgrade, but isn't allowed to revert the upgrade. It loops up to <code>fix.max_repair_iterations</code> times, re-verifying after each attempt.</p></li>
   <li><b>Escalate</b><p>If verification still fails, a new MR opens as <b>Draft</b> with the <code>mrsentry::needs-human</code> label and the failure log attached.</p></li>
 </ol>
+
+<h2 id="tools">Who does what, and the AI's tools</h2>
+<p>Creating the fix MR doesn't depend on the AI. mrsentry's own code edits the manifests, regenerates lockfiles, verifies, commits, pushes and opens the MR. The model is only called when an upgrade breaks the build, and even then it can't push or talk to GitLab.</p>
+<div class="table-wrap"><table>
+  <tr><th>Step</th><th>Done by</th><th>How</th></tr>
+  <tr><td>Find the CVE, the dependency path and the fixed version</td><td>mrsentry</td><td>ECR (or a local scan) plus your lockfiles and dependency trees</td></tr>
+  <tr><td>Edit <code>pom.xml</code>, <code>package.json</code>, <code>pyproject.toml</code>…</td><td>mrsentry</td><td>Exact version edits that keep your formatting</td></tr>
+  <tr><td>Regenerate lockfiles</td><td>mrsentry</td><td>The ecosystem's own tool (<a href="#ecosystems">table above</a>)</td></tr>
+  <tr><td>Check the fix</td><td>mrsentry</td><td>Re-resolves versions, then runs <code>fix.verify</code></td></tr>
+  <tr><td><b>Fix code broken by an upgrade</b></td><td><b>AI model</b></td><td>The sandboxed tools below, up to <code>fix.max_repair_iterations</code> attempts</td></tr>
+  <tr><td>Commit, push, open or update the MR</td><td>mrsentry</td><td>git and the GitLab API</td></tr>
+</table></div>
+
+<p>Each task gets only the tools it needs:</p>
+<div class="table-wrap"><table>
+  <tr><th>Toolset</th><th>Tools</th><th>Given to</th></tr>
+  <tr><td>Read</td><td><code>read_file</code>, <code>list_dir</code>, <code>glob</code>, <code>grep</code>, <code>find_symbol</code>, <code>git</code> (show, log, diff, blame, ls-files only)</td><td>Code review and repair</td></tr>
+  <tr><td>Write</td><td><code>write_file</code>, <code>edit_file</code>, <code>delete_file</code></td><td>Repair only</td></tr>
+  <tr><td>Shell</td><td><code>run_shell</code>, limited to the programs in <code>fix.shell_allowlist</code></td><td>Repair only</td></tr>
+</table></div>
+<p>The default <code>fix.shell_allowlist</code> is {% for c in cfg("fix.shell_allowlist").default %}<code>{{ c }}</code>{% if not loop.last %}, {% endif %}{% endfor %}. Every shell command is run directly, never through a shell, so pipes, <code>&amp;&amp;</code> and redirects aren't available.</p>
+
+<h3 id="sandbox">Limits on the tools</h3>
+<ul>
+  <li><b>Inside the clone only.</b> Every path is resolved, symlinks included, and must stay inside the cloned repository. Writes inside <code>.git/</code> are refused.</li>
+  <li><b>No credentials.</b> Commands run with the GitLab, AWS and LLM credentials removed from the environment. Private registry logins your build needs (for <code>settings.xml</code> or <code>.npmrc</code>) pass only if named in <code>fix.build_env_passthrough</code>.</li>
+  <li><b>No pushing, no GitLab.</b> None of the tools can push or call the GitLab API. Only mrsentry's own code delivers the change.</li>
+  <li><b>Bounded.</b> Every call has a timeout and an output cap, and a repair attempt is limited to a fixed number of tool calls.</li>
+  <li><b>Can't undo the fix.</b> After the repair, the full check runs again, versions included. If the AI reverted an upgrade or the build still fails, the MR opens as Draft with <code>mrsentry::needs-human</code> and the failure log.</li>
+</ul>
+<p>To keep fixes to version changes only, with no AI involved, set <code>fix.allow_llm_repair: false</code>.</p>
 
 <h2 id="delivery">Delivery modes</h2>
 <figure>

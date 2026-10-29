@@ -60,6 +60,14 @@
 
 <h2 id="findings">What is collected</h2>
 <p>From enhanced findings mrsentry collects the package name, version, package manager, <b>file path inside the image</b> (for example <code>/app/lib/jackson-databind-2.13.3.jar</code>), fixed version, CVSS and whether an exploit is available. The file path tells your application's dependencies apart from base-image packages. Only findings at or above <code>ecr.min_severity</code> (default <code>high</code>) are acted on.</p>
+<p>What a finding contains depends on where it came from. The <b>fixed version</b> is what makes a finding fixable: without one, mrsentry lists the CVE but has no version to upgrade to.</p>
+<div class="table-wrap"><table>
+  <tr><th>Source</th><th>Application packages<br><small>Maven, npm, Python…</small></th><th>Fixed version</th><th>Path in the image</th><th>CVSS / exploit</th></tr>
+  <tr><td><b>ECR enhanced</b> (Amazon Inspector)</td><td>Yes</td><td>Yes, from <code>fixedInVersion</code></td><td>Yes</td><td>Yes / yes</td></tr>
+  <tr><td><b>ECR basic</b></td><td>Mostly OS packages only</td><td>No</td><td>No</td><td>Yes / no</td></tr>
+  <tr><td><b>Local scan</b> (Trivy or Grype)</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes / no</td></tr>
+</table></div>
+<p>So <b>use enhanced scanning if you want fixes</b>. With basic scanning you get a report, and fix MRs only for findings that came from a local scan. mrsentry runs the local scan when the ECR data is stale and <code>ecr.on_stale</code> is <code>rescan</code> or <code>local</code> (the scanner is set by <code>ecr.local_scanner</code>; see <a href="#freshness">freshness rules</a>). The report shows the fixed version for every CVE, or <code>—</code> when none is published, and <a href="fixing.html#strategy">Choosing the fix</a> explains how that becomes the version you're upgraded to.</p>
 <p>OS and base-image packages are listed in the report with a hint to rebuild on a patched base image (<code>ecr.include_os_packages: report</code>), or left out (<code>ignore</code>).</p>
 
 <h2 id="ignore">Accepted risks</h2>
