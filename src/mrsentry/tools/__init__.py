@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 SENSITIVE_ENV = re.compile(r"(TOKEN|SECRET|PASSWORD|PASSWD|KEY|CREDENTIAL|AWS_|AZURE_|GITLAB|CI_JOB_JWT|"
-                           r"ANTHROPIC|OPENAI|LITELLM|SESSION)", re.I)
+                           r"ANTHROPIC|OPENAI|LITELLM|SESSION|WEBHOOK)", re.I)
 SAFE_ENV_KEEP = {"PATH", "HOME", "LANG", "LC_ALL", "TERM", "JAVA_HOME", "MAVEN_OPTS", "GRADLE_USER_HOME",
                  "NODE_OPTIONS", "npm_config_cache", "PIP_INDEX_URL", "UV_INDEX_URL", "TMPDIR", "M2_HOME",
                  "MAVEN_HOME", "GRADLE_OPTS", "PYTHONPATH", "VIRTUAL_ENV", "NPM_CONFIG_REGISTRY", "CI"}

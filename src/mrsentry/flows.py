@@ -23,6 +23,8 @@ from .context import (
 )
 from .errors import ConfigError
 from .issues import jira_client, linked_issues
+from .labels import apply_labels
+from .notify import mr_alert, notify, scheduled_alert
 from .report import render_overview, write_artifacts
 from .review.engine import AnchoredFinding, ReviewEngine, ReviewResult
 from .review.feedback import Feedback, collect, suppress
@@ -121,7 +123,7 @@ def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any =
         bot = gl.current_user()
         publisher = Publisher(gl, ctx.project["id"], iid, ctx.refs, bot_user_id=bot.get("id"),
                               dry_run=s.dry_run or not publish, mr_web_url=mr.get("web_url", ""))
-        prev = publisher.previous_state() if s.review.enabled else {}
+        prev = publisher.previous_state()
         # A file whose diff (vs. the merge base) is byte-identical to the last reviewed one would get the same
         # review, and its threads are still on the MR -> skip it.
         prev_hashes = prev.get("diff_hashes", {}) if s.review.incremental else {}
@@ -155,10 +157,13 @@ def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any =
                                     + (f", conceded {n}" if n else ""))
             res.messages += replies.errors
         conceded = conceded_fingerprints(discussions, bot.get("id")) | replies.conceded
+        needs_desc = (s.review.describe != "off"
+                      and len((mr.get("description") or "").strip()) < s.review.describe_min_chars)
         if s.review.enabled:
             engine = ReviewEngine(s.review, llm, repo.path, head_sha=ctx.head_sha, previous_hashes=prev_hashes)
             review = engine.run(ctx.files, title=mr.get("title", ""), description=mr.get("description") or "",
-                                issues="\n\n".join(i.prompt() for i in issues), rejected=fb.hints())
+                                issues="\n\n".join(i.prompt() for i in issues), rejected=fb.hints(),
+                                describe=needs_desc)
             gone = [a for a in review.findings if a.fingerprint in conceded]
             review.findings = [a for a in review.findings if a.fingerprint not in conceded]
             review.dropped += [(a.finding, "conceded after the author's reply") for a in gone]
@@ -174,6 +179,8 @@ def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any =
             _carry_forward(review, prev, publisher)
             if review.guide is None and not review.reviewed_files and prev.get("guide"):
                 review.guide = ReviewerGuide.model_validate(prev["guide"])  # nothing re-reviewed: keep the old one
+            if needs_desc and not review.description and not review.reviewed_files:
+                review.description = prev.get("description", "")
             current = gl.mr(ctx.project["id"], iid).get("sha")
             rep = publisher.publish(review.findings, reviewed_files=review.reviewed_files,
                                     max_inline=s.review.max_inline_comments, resolve_fixed=s.review.resolve_fixed,
@@ -182,6 +189,31 @@ def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any =
             res.threads = check_threads(gl, ctx.project["id"], iid, repo, llm, bot_id=bot.get("id"),
                                         head_sha=ctx.head_sha, mr_web_url=mr.get("web_url", ""),
                                         max_threads=s.review.max_human_threads)
+        suggested = ""
+        if review is not None and review.description and needs_desc:
+            if s.review.describe == "fill" and publish and not s.dry_run:
+                fresh = gl.mr(ctx.project["id"], iid)
+                if len((fresh.get("description") or "").strip()) < s.review.describe_min_chars:
+                    gl.update_mr(ctx.project["id"], iid, description=review.description
+                                 + "\n\n<sub>Drafted by mrsentry from the code and linked issues. Edit freely.</sub>")
+                    res.messages.append("filled in the empty MR description")
+            else:
+                suggested = review.description
+        writes = publish and not s.dry_run
+        try:
+            note = apply_labels(gl, ctx.project["id"], mr, s.labels, review=review, scan=scan_result,
+                                dry_run=not writes)
+            if note:
+                res.messages.append(note)
+        except Exception as e:
+            res.messages.append(f"could not update labels: {str(e)[:160]}")
+        notified = set(prev.get("notified") or [])
+        if s.notify.review:
+            alert, notified = mr_alert(s.notify, mr=mr, project=ctx.project.get("path_with_namespace", ""),
+                                       review=review, scan=scan_result, already=notified)
+            note = notify(s.notify, alert) if writes else ""
+            if note:
+                res.messages.append(note)
         security_md = scan_result.to_markdown() if scan_result is not None else ""
         pipeline_status = None
         try:
@@ -192,12 +224,15 @@ def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any =
         overview = render_overview(review=review, publish=rep, head_sha=ctx.head_sha, security_md=security_md,
                                    usage=llm.usage.as_dict(), models=list(llm.usage.by_model),
                                    pipeline_status=pipeline_status, notes=res.messages,
-                                   threads_md=threads_markdown(res.threads or []), issues=issues)
+                                   threads_md=threads_markdown(res.threads or []), issues=issues,
+                                   suggested_description=suggested)
         open_threads = [c for c in res.threads or [] if c.status == "open"]
         if (review is None or review.findings or s.review.post_lgtm or security_md or (rep and rep.resolved)
                 or open_threads):
             state = {"head_sha": ctx.head_sha, "diff_hashes": review.diff_hashes if review else {},
-                     **(_state_findings(review) if review else {})}
+                     **(_state_findings(review) if review else {}), "notified": sorted(notified)[:500]}
+            if review is not None and review.description:
+                state["description"] = review.description[:3000]
             publisher.upsert_overview(overview, state)
         res.review, res.publish = review, rep
         dotenv = {"MRSENTRY_REVIEW_FINDINGS": len(review.findings) if review else 0,
@@ -490,5 +525,12 @@ def run_mr_flow(s: Settings, *, repo_path: str | None = None, image: str | None 
 
 
 def run_scheduled_flow(s: Settings, *, repo_path: str | None = None, image: str | None = None) -> FlowResult:
-    """Scheduled pipeline: no review; scan the latest image and open/refresh a fix MR."""
-    return fix_flow(s, mode="new-mr", repo_path=repo_path, image=image)
+    """Scheduled pipeline: no review; scan the latest image and open/refresh a fix MR, then send a digest."""
+    res = fix_flow(s, mode="new-mr", repo_path=repo_path, image=image)
+    if s.notify.scheduled and res.scan is not None and not s.dry_run:
+        alert = scheduled_alert(s.notify, project=s.gitlab.project, scan=res.scan,
+                                delivered=res.fix.delivered if res.fix is not None else "")
+        note = notify(s.notify, alert)
+        if note:
+            res.messages.append(note)
+    return res

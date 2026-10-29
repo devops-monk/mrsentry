@@ -40,7 +40,7 @@ def guide_markdown(g) -> str:
 def render_overview(*, review: ReviewResult | None, publish: PublishReport | None, head_sha: str,
                     security_md: str = "", usage: dict | None = None, models: list[str] | None = None,
                     pipeline_status: str | None = None, notes: list[str] | None = None, threads_md: str = "",
-                    issues: list | None = None) -> str:
+                    issues: list | None = None, suggested_description: str = "") -> str:
     lines = ["## 🛡️ mrsentry review", ""]
     if review is not None:
         counts = review.counts()
@@ -70,6 +70,10 @@ def render_overview(*, review: ReviewResult | None, publish: PublishReport | Non
             lines.append("")
         if review.guide:
             lines += [guide_markdown(review.guide), ""]
+        if suggested_description:
+            fence = "````" if "```" in suggested_description else "```"
+            lines += ["<details><summary>✍️ This MR has no description. Suggested one to copy</summary>", "",
+                      f"{fence}markdown", suggested_description.strip(), fence, "", "</details>", ""]
         if publish and publish.overview_only:
             lines += ["<details><summary>Findings not attachable to a diff line "
                       f"({len(publish.overview_only)})</summary>", ""]

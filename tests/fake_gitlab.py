@@ -89,7 +89,7 @@ class FakeGitLab:
         if path == MR and m == "GET":
             return ok(self.mr)
         if path == MR and m == "PUT":
-            self.mr.update(body)
+            self._update_mr(self.mr, body)
             return ok(self.mr)
         if path == f"{MR}/versions":
             return ok([{"id": 1, "base_commit_sha": self.refs["base_sha"], "start_commit_sha": self.refs["start_sha"],
@@ -172,7 +172,7 @@ class FakeGitLab:
         mm = re.fullmatch(rf"{P}/merge_requests/(\d+)", path)
         if mm and m == "PUT":
             x = next(x for x in self.mrs if x["iid"] == int(mm.group(1)))
-            x.update(body)
+            self._update_mr(x, body)
             if body.get("state_event") == "close":
                 x["state"] = "closed"
             return ok(x)
@@ -190,6 +190,15 @@ class FakeGitLab:
         if path.startswith(f"{P}/repository/branches/"):
             return ok({"message": "404 Branch Not Found"}, 404)
         return ok({"message": f"unhandled {m} {path}"}, 404)
+
+    @staticmethod
+    def _update_mr(x: dict, body: dict) -> None:
+        body = dict(body)
+        labels = set(x.get("labels") or [])
+        labels |= set(filter(None, (body.pop("add_labels", "") or "").split(",")))
+        labels -= set((body.pop("remove_labels", "") or "").split(","))
+        x["labels"] = sorted(labels)
+        x.update(body)
 
     # helpers for assertions
     def finding_threads(self):

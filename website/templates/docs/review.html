@@ -96,6 +96,13 @@
 </ul>
 <p>High and critical findings, secrets and comments already posted are never dropped. Nothing is stored outside GitLab, so deleting the comments resets what mrsentry learned. Turn this off with <code>review.feedback.enabled: false</code>.</p>
 
+<h2 id="labels">Labels, alerts and descriptions</h2>
+<ul>
+  <li><b>Labels</b> (<code>labels.*</code>). After each review the MR gets one verdict label: <code>mrsentry::looks-good</code>, <code>mrsentry::minor-issues</code> or <code>mrsentry::changes-requested</code>. It also gets <code>mrsentry-security</code> while there are high or critical security findings or image CVEs. mrsentry only adds and removes its own labels, and GitLab creates them the first time they're used. Change the prefix with <code>labels.prefix</code>.</li>
+  <li><b>Slack and Teams alerts</b> (<code>notify.*</code>). Put a webhook URL in the CI/CD variable <code>MRSENTRY_NOTIFY_WEBHOOK</code>. mrsentry recognises Slack, Microsoft Teams (Workflows or connector) or posts plain JSON. Reviews send one message per <i>new</i> finding or CVE at or above <code>notify.min_severity</code> (critical by default). What was already sent is remembered in the overview note. Scheduled scans send a digest with a link to the fix MR. Messages hold titles, file locations and CVE ids, never code or secret values. The URL is hidden from build tools, like other credentials.</li>
+  <li><b>Descriptions for empty MRs</b> (<code>review.describe</code>). If the description is shorter than <code>review.describe_min_chars</code>, the guide's model call also drafts one, with What, Why (from linked issues, or "Not stated") and How to test. <code>suggest</code> (the default) puts it in the overview to copy. <code>fill</code> writes it into the MR, but only while the MR still has no description.</li>
+</ul>
+
 <h2 id="reviewer-threads">Reviewer threads</h2>
 <p>mrsentry can also check the threads people opened. For each unresolved, line-anchored thread it compares the code at the time of the comment with the changes made since, and asks the model whether the concern is addressed. Threads on files that haven't changed since the comment are reported as open without a model call.</p>
 <ul>

@@ -165,8 +165,29 @@ class ReviewConfig(_Model):
     max_replies: int = Field(10, description="Most replies answered per run (one LLM call each).")
     feedback: FeedbackConfig = Field(default_factory=FeedbackConfig, description="Learning from reactions.")
     guide: bool = Field(True, description="Add a reviewer guide (key changes, where to look) to the overview.")
+    describe: Literal["off", "suggest", "fill"] = Field(
+        "suggest", description="When the MR description is empty: suggest one in the overview, or fill it in "
+        "(never replaces text the author wrote).")
+    describe_min_chars: int = Field(30, description="Descriptions shorter than this count as empty.")
     guide_diagram_min_files: int = Field(6, description="Add a Mermaid diagram to the guide when the MR touches at "
                                          "least this many files (0 = never).")
+
+
+class LabelsConfig(_Model):
+    enabled: bool = Field(True, description="Label the MR with the verdict (`<prefix>::looks-good`, "
+                          "`::minor-issues`, `::changes-requested`) and `<prefix>-security` for serious security "
+                          "findings or image CVEs.")
+    prefix: str = Field("mrsentry", description="Label prefix.")
+    security: bool = Field(True, description="Manage the `<prefix>-security` label.")
+
+
+class NotifyConfig(_Model):
+    webhook_env: str = Field("MRSENTRY_NOTIFY_WEBHOOK", description="Env var holding a Slack, Microsoft Teams "
+                             "(Workflows or connector) or generic JSON webhook URL. Unset = no notifications.")
+    min_severity: Severity = Field(Severity.critical, description="Notify about findings and CVEs at or above this.")
+    review: bool = Field(True, description="Notify from MR reviews, once per new finding or CVE.")
+    scheduled: bool = Field(True, description="Send a digest from scheduled scans when such CVEs exist.")
+    timeout_s: float = Field(10.0, description="Webhook timeout.")
 
 
 class IssuesConfig(_Model):
@@ -270,6 +291,8 @@ class Settings(_Model):
     ecr: ECRConfig = Field(default_factory=ECRConfig)
     fix: FixConfig = Field(default_factory=FixConfig)
     issues: IssuesConfig = Field(default_factory=IssuesConfig)
+    labels: LabelsConfig = Field(default_factory=LabelsConfig)
+    notify: NotifyConfig = Field(default_factory=NotifyConfig)
     output: OutputConfig = Field(default_factory=OutputConfig)
     dry_run: bool = Field(False, description="Do everything except write to GitLab / push.")
     log_level: str = Field("INFO", description="DEBUG, INFO, WARNING, ERROR.")
@@ -456,6 +479,11 @@ def load_settings(
                 warnings.append(f"gitlab.token_env={name} but ${name} is not set")
             else:
                 settings.gitlab.token = env[name]
+    from .tools import deny_env
+
+    for secret_env in (settings.notify.webhook_env, settings.issues.jira_token_env):
+        if secret_env:
+            deny_env(secret_env)  # webhook URLs and Jira tokens are credentials too
     return settings, warnings
 
 

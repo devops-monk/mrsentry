@@ -70,6 +70,7 @@ class ReviewResult:
     unit_errors: list[str] = field(default_factory=list)
     diff_hashes: dict[str, str] = field(default_factory=dict)
     guide: ReviewerGuide | None = None
+    description: str = ""        # suggested MR description (only when the MR had none)
 
     def counts(self) -> dict[str, int]:
         c = {s.value: 0 for s in Severity}
@@ -184,7 +185,7 @@ class ReviewEngine:
 
     # ---- run -----------------------------------------------------------------------------------------------
     def run(self, files: list[FileDiff], *, title: str = "", description: str = "",
-            issues: str = "", rejected: list[str] | None = None) -> ReviewResult:
+            issues: str = "", rejected: list[str] | None = None, describe: bool = False) -> ReviewResult:
         self.rejected = "\n".join(f"- {t}" for t in rejected or [])
         result = ReviewResult()
         items = self.select_files(files, result)
@@ -237,8 +238,12 @@ class ReviewEngine:
             anchored = self._dedupe(fixed + anchored)
             if result.verdict != "request_changes":
                 result.verdict = self._verdict(anchored)
-        if self.cfg.guide:
-            result.guide = self._guide(files, unit_summaries, result, title, description, issues)
+        if self.cfg.guide or describe:
+            guide = self._guide(files, unit_summaries, result, title, description, issues, describe=describe)
+            if guide is not None:
+                result.description = guide.mr_description.strip() if describe else ""
+                guide.mr_description = ""
+                result.guide = guide if self.cfg.guide else None
 
         anchored = [a for a in anchored if a.finding.severity.rank >= self.cfg.min_severity.rank
                     or a.finding.category == "security" and a.finding.severity.rank >= Severity.low.rank]
@@ -328,12 +333,14 @@ class ReviewEngine:
 
     # ---- reviewer guide -------------------------------------------------------------------------------------
     def _guide(self, files: list[FileDiff], summaries: list[str], result: ReviewResult, title: str,
-               description: str, issues: str) -> ReviewerGuide | None:
+               description: str, issues: str, *, describe: bool = False) -> ReviewerGuide | None:
         n = self.cfg.guide_diagram_min_files
         want_diagram = bool(n) and len(files) >= n
         system = prompts.GUIDE_SYSTEM.format(language=self.cfg.language,
                                              diagram_rule=prompts.GUIDE_DIAGRAM if want_diagram else
-                                             "Leave `diagram` empty.")
+                                             "Leave `diagram` empty.",
+                                             describe_rule=prompts.GUIDE_DESCRIBE if describe else
+                                             "Leave `mr_description` empty.")
         listing = "\n".join(f"- {f.path} (+{f.added}/-{f.removed}{', new' if f.new_file else ''}"
                              f"{', deleted' if f.deleted_file else ''})" for f in files[:150])
         found = "\n".join(f"- {a.finding.severity.value}: {a.finding.title} ({a.finding.file})"

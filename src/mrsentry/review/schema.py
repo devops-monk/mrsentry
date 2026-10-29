@@ -83,3 +83,4 @@ class ReviewerGuide(BaseModel):
     review_focus: list[str] = Field(default_factory=list, description="1-4 places a human reviewer should read "
                                     "most carefully, and why.")
     diagram: str = Field("", description="Mermaid `flowchart` of how the changed parts interact, or empty.")
+    mr_description: str = Field("", description="Only when asked: a merge-request description in markdown.")

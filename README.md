@@ -13,6 +13,9 @@
 - 🧭 **Reviewer guide.** The overview groups the MR into its key changes and says where a human reviewer should look first, with a Mermaid diagram for larger MRs.
 - 💬 **Answers replies.** When someone replies in an mrsentry thread ("why?", "this is intended because…"), the next run answers it. If the reply shows the comment was wrong, mrsentry says so, resolves the thread and doesn't raise it again on that MR.
 - 👎 **Learns from reactions.** 👍/👎 on mrsentry comments in the project's recent MRs are read at the start of each run. Kinds of comments the team keeps rejecting stop being posted (below high severity only), and the reviewer is told what the team doesn't want. Nothing is stored: the MR threads are the memory.
+- 🏷️ **Labels.** The MR gets `mrsentry::looks-good`, `mrsentry::minor-issues` or `mrsentry::changes-requested`, plus `mrsentry-security` while serious security findings or image CVEs remain, so boards and filters can use them.
+- 📣 **Slack / Teams alerts.** Set `MRSENTRY_NOTIFY_WEBHOOK` to a Slack, Teams or generic JSON webhook and you're told about new critical findings and CVEs, once per issue. Scheduled scans send a digest.
+- ✍️ **Descriptions for empty MRs.** When the author left the description empty, mrsentry suggests one in the overview (What, Why, How to test). With `review.describe: fill` it fills it in, but never replaces what the author wrote.
 - 🧵 **Reviewer-thread check.** Optionally checks each open thread a person started against the code changed since the comment, and lists the ones that still look unaddressed. As a merge gate (`mrsentry threads`), it fails the job until they are fixed. It never resolves people's threads.
 - 🔐 **ECR-aware security.**
   - Pulls High/Critical findings and detects how each repository is scanned: basic or enhanced (Amazon Inspector), and scan-on-push or continuous.
@@ -301,6 +304,8 @@ In CI, `CI_SERVER_URL`, `CI_PROJECT_ID` and `CI_MERGE_REQUEST_IID` are picked up
 | `review.feedback.min_votes` | `MRSENTRY_REVIEW__FEEDBACK__MIN_VOTES` | int | `3` | People who must reject a kind of comment before it is dropped. |
 | `review.feedback.reject_ratio` | `MRSENTRY_REVIEW__FEEDBACK__REJECT_RATIO` | float | `0.7` | Share of votes that must be 👎 before it is dropped. |
 | `review.guide` | `MRSENTRY_REVIEW__GUIDE` | bool | `true` | Add a reviewer guide (key changes, where to look) to the overview. |
+| `review.describe` | `MRSENTRY_REVIEW__DESCRIBE` | Literal | `"suggest"` | When the MR description is empty: suggest one in the overview, or fill it in (never replaces text the author wrote). |
+| `review.describe_min_chars` | `MRSENTRY_REVIEW__DESCRIBE_MIN_CHARS` | int | `30` | Descriptions shorter than this count as empty. |
 | `review.guide_diagram_min_files` | `MRSENTRY_REVIEW__GUIDE_DIAGRAM_MIN_FILES` | int | `6` | Add a Mermaid diagram to the guide when the MR touches at least this many files (0 = never). |
 | `ecr.enabled` | `MRSENTRY_ECR__ENABLED` | bool | `true` | Run the ECR vulnerability step when an image is given. |
 | `ecr.image` | `MRSENTRY_ECR__IMAGE` | str |  | ECR repository[:tag\|@digest] or full URI <acct>.dkr.ecr.<region>.amazonaws.com/<repo>:<tag>. |
@@ -341,6 +346,14 @@ In CI, `CI_SERVER_URL`, `CI_PROJECT_ID` and `CI_MERGE_REQUEST_IID` are picked up
 | `issues.jira_fields` | `MRSENTRY_ISSUES__JIRA_FIELDS` | list |  | Extra Jira fields to include, e.g. an acceptance-criteria custom field `customfield_10100`. |
 | `issues.max_issues` | `MRSENTRY_ISSUES__MAX_ISSUES` | int | `3` | Most linked issues fetched per MR. |
 | `issues.max_chars` | `MRSENTRY_ISSUES__MAX_CHARS` | int | `3000` | Characters kept from each issue description. |
+| `labels.enabled` | `MRSENTRY_LABELS__ENABLED` | bool | `true` | Label the MR with the verdict (`<prefix>::looks-good`, `::minor-issues`, `::changes-requested`) and `<prefix>-security` for serious security findings or image CVEs. |
+| `labels.prefix` | `MRSENTRY_LABELS__PREFIX` | str | `"mrsentry"` | Label prefix. |
+| `labels.security` | `MRSENTRY_LABELS__SECURITY` | bool | `true` | Manage the `<prefix>-security` label. |
+| `notify.webhook_env` | `MRSENTRY_NOTIFY__WEBHOOK_ENV` | str | `"MRSENTRY_NOTIFY_WEBHOOK"` | Env var holding a Slack, Microsoft Teams (Workflows or connector) or generic JSON webhook URL. Unset = no notifications. |
+| `notify.min_severity` | `MRSENTRY_NOTIFY__MIN_SEVERITY` | Severity | `"critical"` | Notify about findings and CVEs at or above this. |
+| `notify.review` | `MRSENTRY_NOTIFY__REVIEW` | bool | `true` | Notify from MR reviews, once per new finding or CVE. |
+| `notify.scheduled` | `MRSENTRY_NOTIFY__SCHEDULED` | bool | `true` | Send a digest from scheduled scans when such CVEs exist. |
+| `notify.timeout_s` | `MRSENTRY_NOTIFY__TIMEOUT_S` | float | `10.0` | Webhook timeout. |
 | `output.dir` | `MRSENTRY_OUTPUT__DIR` | str | `"mrsentry-out"` | Directory for JSON/SARIF/CodeQuality/dotenv artifacts. |
 | `output.formats` | `MRSENTRY_OUTPUT__FORMATS` | list | `["json", "codequality", "dotenv", "markdown"]` | Artifacts to write: json, markdown, sarif, codequality, dotenv. |
 | `output.save_llm_transcripts` | `MRSENTRY_OUTPUT__SAVE_LLM_TRANSCRIPTS` | bool | `false` | Store every prompt/response for audit (may hold code). |

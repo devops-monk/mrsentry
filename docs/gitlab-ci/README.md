@@ -57,6 +57,7 @@ These are usually inherited from the group. They're the same variables the old `
 | `AZURE_OPENAI_API_KEY` | Masked. |
 | `AZURE_OPENAI_API_DEPLOYMENT_NAME` | e.g. `gpt-4o` |
 | `AZURE_OPENAI_API_VERSION` | Optional. Default `2024-10-21`. |
+| `MRSENTRY_NOTIFY_WEBHOOK` | Optional, masked. A Teams Workflows or Slack incoming-webhook URL for alerts on new critical findings and CVEs. |
 | `JIRA_URL` | Optional. Your Jira base URL. With it, Jira tickets named in the MR title, branch or description are given to the reviewer. |
 | `JIRA_API_TOKEN` | Optional, masked. A Jira personal access token (Server/Data Center), or an API token on Jira Cloud. |
 | `JIRA_USER` | Optional. Only for Jira Cloud: the email that owns the API token. |
@@ -78,6 +79,9 @@ Set any of these under `variables:` in the project. Project variables win over t
 | `MRSENTRY_FIX_IMAGE` | per language | Image for fix jobs. It needs your build tool. |
 | `MRSENTRY_REVIEW__HUMAN_THREADS` | `off` | `report` adds the open reviewer threads that still look unaddressed to the overview. `fail` also fails the review job (which never blocks the merge). |
 | `MRSENTRY_THREADS_GATE` | `false` | `true` adds `mrsentry-threads`, a job that fails while reviewer threads look unaddressed. This replaces the old `-v` flag. |
+| `MRSENTRY_REVIEW__DESCRIBE` | `suggest` | For MRs with no description: `suggest` one in the overview, `fill` it in (never over text the author wrote), or `off`. |
+| `MRSENTRY_NOTIFY__MIN_SEVERITY` | `critical` | Lowest severity that triggers a chat alert. |
+| `MRSENTRY_LABELS__ENABLED` | `true` | `false` stops mrsentry adding `mrsentry::<verdict>` and `mrsentry-security` labels. |
 | `MRSENTRY_DISABLED` | `false` | `true` switches all mrsentry jobs off. |
 | `MRSENTRY_CI_REF` | `v0.1.0` | Keep it equal to the `ref:` in your include. The MR-fix child pipeline loads this file at that ref. |
 
