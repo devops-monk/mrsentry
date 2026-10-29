@@ -5,3 +5,5 @@
 .ruff_cache
 mrsentry-out
 tests/fixtures/deps/**/node_modules
+dist-bin
+dist

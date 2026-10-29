@@ -12,3 +12,4 @@ mrsentry-out/
 
 # built website
 website/dist/
+dist-bin/

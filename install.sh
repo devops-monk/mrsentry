@@ -3,8 +3,15 @@
 #
 #   git clone <your mrsentry repo> && sh mrsentry/install.sh          # installs that checkout
 #   curl -fsSL https://mrsentry.devops-monk.com/install.sh | MRSENTRY_REPO=<git url> sh
+#   MRSENTRY_BINARY=<url or path of mrsentry-<v>-linux-amd64.tar.gz> sh install.sh   # prebuilt, no Python
 #
 # Environment:
+#   MRSENTRY_BINARY       prebuilt bundle (.tar.gz from packaging/build-binary.sh) to install instead of building:
+#                         a URL or path; {os} and {arch} are replaced, e.g. ...-{os}-{arch}.tar.gz. Its checksum
+#                         comes from MRSENTRY_SHA256 or <url>.sha256 when that exists.
+#   MRSENTRY_BINARY_HEADER  HTTP header for a private download, e.g. "PRIVATE-TOKEN: $TOKEN" or
+#                         "JOB-TOKEN: $CI_JOB_TOKEN" for the GitLab package registry (never printed)
+#   MRSENTRY_LIB_DIR      where the bundle is unpacked (default /opt/mrsentry as root, else ~/.local/share/mrsentry)
 #   MRSENTRY_REPO         git repository to install from when not run from a clone
 #                         (https or ssh://git@host/group/mrsentry.git; uses your normal git credentials)
 #   MRSENTRY_VERSION      tag or branch to install from MRSENTRY_REPO, e.g. v0.1.0 (default: its default branch)
@@ -41,6 +48,48 @@ pkg_install() {
   elif have apk; then apk add --no-cache "$@"
   else say "unknown package manager; install $* manually"; fi
 }
+fetch() {
+  if [ -n "${MRSENTRY_BINARY_HEADER:-}" ]; then
+    if have curl; then curl -fsSL -H "$MRSENTRY_BINARY_HEADER" -o "$2" "$1"; else wget -q --header="$MRSENTRY_BINARY_HEADER" -O "$2" "$1"; fi
+  elif have curl; then curl -fsSL -o "$2" "$1"; else wget -qO "$2" "$1"; fi
+}
+sha256() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | awk '{print $1}'; }
+
+# Prebuilt bundle: unpack it and link the command. No git, Python or uv needed.
+if [ -n "${MRSENTRY_BINARY:-}" ]; then
+  if [ "$(id -u)" = "0" ]; then LIB_DIR="${MRSENTRY_LIB_DIR:-/opt/mrsentry}"; else LIB_DIR="${MRSENTRY_LIB_DIR:-$HOME/.local/share/mrsentry}"; fi
+  os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+  case "$(uname -m)" in x86_64|amd64) arch=amd64;; aarch64|arm64) arch=arm64;; *) arch="$(uname -m)";; esac
+  src="$(echo "$MRSENTRY_BINARY" | sed "s/{os}/$os/g; s/{arch}/$arch/g")"
+  have tar || pkg_install tar gzip
+  tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+  want="${MRSENTRY_SHA256:-}"
+  case "$src" in
+    http*://*) say "downloading $src"; fetch "$src" "$tmp/b.tgz" || die "download failed: $src"
+               [ -n "$want" ] || { fetch "$src.sha256" "$tmp/sum" 2>/dev/null && want="$(awk '{print $1}' "$tmp/sum")"; } || true;;
+    *) for f in $src; do src="$f"; done   # a local path may be a glob such as dist-bin/mrsentry-*-{os}-{arch}.tar.gz
+       [ -f "$src" ] || die "no such file: $src"; cp "$src" "$tmp/b.tgz"
+       [ -n "$want" ] || [ ! -f "$src.sha256" ] || want="$(awk '{print $1}' "$src.sha256")";;
+  esac
+  if [ -n "$want" ]; then
+    [ "$(sha256 "$tmp/b.tgz")" = "$want" ] || die "checksum mismatch for $src"
+    say "checksum verified"
+  else say "no checksum given (MRSENTRY_SHA256 or $src.sha256); skipping verification"; fi
+  mkdir -p "$tmp/x" "$BIN_DIR" "$(dirname "$LIB_DIR")"
+  tar -xzf "$tmp/b.tgz" -C "$tmp/x"
+  [ -x "$tmp/x/mrsentry/mrsentry" ] || die "$src is not a mrsentry bundle"
+  "$tmp/x/mrsentry/mrsentry" version >/dev/null 2>&1 || die "this bundle does not run here ($os/$arch); pick the matching file"
+  if [ -e "$LIB_DIR" ]; then   # only ever replace an earlier bundle, never some other directory
+    [ -x "$LIB_DIR/mrsentry" ] && [ -d "$LIB_DIR/_internal" ] || die "$LIB_DIR exists and is not a mrsentry bundle"
+    rm -rf "$LIB_DIR"
+  fi
+  mv "$tmp/x/mrsentry" "$LIB_DIR"
+  ln -sf "$LIB_DIR/mrsentry" "$BIN_DIR/mrsentry"
+  say "installed $("$BIN_DIR/mrsentry" version) -> $BIN_DIR/mrsentry (bundle in $LIB_DIR)"
+  case ":$PATH:" in *":$BIN_DIR:"*) ;; *) say "add $BIN_DIR to PATH";; esac
+  say "next: mrsentry doctor"
+  exit 0
+fi
 
 # 1. prerequisites
 need=""

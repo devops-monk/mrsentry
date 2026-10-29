@@ -75,6 +75,7 @@ mrsentry hook install                    # pre-push hook: blocks on high+ findin
 
 | Method | Command |
 |---|---|
+| Standalone binary, no Python needed (Linux amd64/arm64, glibc 2.26+) | `tar -xzf mrsentry-0.1.0-linux-amd64.tar.gz -C /opt && ln -sf /opt/mrsentry/mrsentry /usr/local/bin/mrsentry` |
 | Clone + installer (Debian/Ubuntu/AL2/AL2023/RHEL/macOS) | `git clone https://gitlab.example.com/platform/mrsentry.git && sh mrsentry/install.sh` |
 | uv, from git | `uv tool install git+https://gitlab.example.com/platform/mrsentry.git@v0.1.0` |
 | pipx, from git | `pipx install git+https://gitlab.example.com/platform/mrsentry.git@v0.1.0` |
@@ -86,6 +87,9 @@ mrsentry hook install                    # pre-push hook: blocks on high+ findin
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `MRSENTRY_BINARY` | — | Prebuilt bundle (URL or path; `{os}`/`{arch}` filled in) to unpack instead of building from source. |
+| `MRSENTRY_BINARY_HEADER` | — | Header for a private download, e.g. `PRIVATE-TOKEN: …`. Never printed. |
+| `MRSENTRY_LIB_DIR` | `/opt/mrsentry` (root) or `~/.local/share/mrsentry` | Where the bundle is unpacked. |
 | `MRSENTRY_REPO` | — | Git repository to install from when not run from a clone (https, or `ssh://` for private repos). |
 | `MRSENTRY_VERSION` | default branch | Tag or branch of `MRSENTRY_REPO`, e.g. `v0.1.0`. |
 | `MRSENTRY_SOURCE` | the clone, or `MRSENTRY_REPO` | Anything uv can install instead: a source directory, a wheel URL/path, or `mrsentry==0.1.0` with an internal index. |
@@ -94,6 +98,8 @@ mrsentry hook install                    # pre-push hook: blocks on high+ findin
 | `MRSENTRY_EXTRAS` | — | E.g. `treesitter` for AST-accurate context extraction. |
 | `MRSENTRY_PYTHON` | `3.12` | Python that uv provisions. The distro Python version doesn't matter: AL2 ships 3.7, AL2023 ships 3.9. |
 | `MRSENTRY_INSTALL_DIR` | `/usr/local/bin` (root) or `~/.local/bin` | Where the `mrsentry` command is linked. |
+
+Build the binary with `sh packaging/build-binary.sh`, or in Docker on Amazon Linux 2 so it runs on glibc 2.26+. The project CI builds it and, on tags, uploads it to the GitLab package registry.
 
 On glibc older than 2.28 (Amazon Linux 2), the installer automatically resolves dependencies to versions that ship binary wheels, so no Rust or C toolchain is needed.
 

@@ -102,6 +102,47 @@ wheel:
   artifacts:
     paths: [dist/]
 
+# Standalone bundle (no Python needed on the target), built on Amazon Linux 2 so it runs on glibc 2.26+.
+# On a tag it goes to this project's generic package registry:
+#   .../api/v4/projects/<id>/packages/generic/mrsentry/<version>/mrsentry-<version>-linux-<arch>.tar.gz
+.binary:
+  stage: build
+  image: amazonlinux:2
+  script:
+    - sh packaging/build-binary.sh
+    - |
+      if [ -n "$CI_COMMIT_TAG" ]; then
+        for f in dist-bin/*; do
+          curl -fsS -H "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file "$f" \
+            "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/mrsentry/${CI_COMMIT_TAG#v}/$(basename "$f")"
+        done
+      fi
+  artifacts:
+    paths: [dist-bin/]
+
+binary:linux-amd64:
+  extends: .binary
+binary:linux-arm64:
+  extends: .binary
+  tags: ["$ARM64_RUNNER_TAG"]
+  rules:
+    - if: $ARM64_RUNNER_TAG        # set to the tag of an arm64 runner to build this one
+
+.binary-smoke:
+  stage: e2e
+  needs: ["binary:linux-amd64"]
+  script:
+    - MRSENTRY_BINARY='dist-bin/mrsentry-*-{os}-{arch}.tar.gz' sh install.sh
+    - mrsentry version
+    - mrsentry doctor --offline
+
+binary:debian-12:
+  extends: .binary-smoke
+  image: debian:12
+binary:amazonlinux-2023:
+  extends: .binary-smoke
+  image: amazonlinux:2023
+
 # Full image smoke: real toolchains present + the fix engine regenerates real lockfiles (needs network to registries)
 e2e:full-image:
   stage: e2e
