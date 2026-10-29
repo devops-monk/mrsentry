@@ -45,8 +45,7 @@ MRSENTRY_BINARY_HEADER="PRIVATE-TOKEN: $GITLAB_TOKEN" sh mrsentry/install.sh</co
 <p>The project's own pipeline builds the Linux files on Amazon Linux 2, the oldest glibc it supports, so they also run on every newer distro. On a release tag it uploads them to the project's GitLab package registry at <code>.../packages/generic/mrsentry/&lt;version&gt;/</code>. The pipeline doesn't build the Mac files: build them on a Mac, or register a Mac as a GitLab runner. To build any of them yourself, you only need Docker or uv:</p>
 <pre><code>docker run --rm -v "$PWD:/src" -w /src amazonlinux:2 sh packaging/build-binary.sh   <span class="c"># linux, this machine's arch</span>
 sh packaging/build-binary.sh                                                       <span class="c"># or natively, e.g. on a Mac</span>
-arch -x86_64 env MRSENTRY_BUILD_PYTHON=cpython-3.12-macos-x86_64-none \
-  sh packaging/build-binary.sh                                                     <span class="c"># Intel Mac build, from an Apple Silicon Mac</span>
+arch -x86_64 sh packaging/build-binary.sh                                         <span class="c"># Intel Mac build, from an Apple Silicon Mac</span>
 ls dist-bin/     <span class="c"># mrsentry-{{ version }}-linux-arm64.tar.gz  mrsentry-{{ version }}-linux-arm64.tar.gz.sha256 ...</span></code></pre>
 <div class="callout"><p><b>What the binary doesn't include.</b> Like <code>terraform</code> with its providers, it doesn't ship the external tools it calls: <code>git</code> for reviews, and <code>mvn</code>, <code>npm</code> and the like for fixes, plus <code>trivy</code> or <code>grype</code> for local scans. <code>mrsentry doctor</code> shows which ones it found. In CI, the <code>full</code> Docker image has all of them.</p></div>
 
