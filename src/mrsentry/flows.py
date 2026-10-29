@@ -26,6 +26,7 @@ from .report import render_overview, write_artifacts
 from .review.engine import AnchoredFinding, ReviewEngine, ReviewResult
 from .review.publisher import Publisher, PublishReport
 from .review.schema import Finding
+from .review.threads import ThreadCheck, check_threads, threads_markdown
 
 log = logging.getLogger(__name__)
 
@@ -38,6 +39,7 @@ class FlowResult:
     scan: Any = None
     fix: Any = None
     artifacts: list[Path] = field(default_factory=list)
+    threads: list[ThreadCheck] | None = None
     messages: list[str] = field(default_factory=list)
 
 
@@ -131,6 +133,10 @@ def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any =
             rep = publisher.publish(review.findings, reviewed_files=review.reviewed_files,
                                     max_inline=s.review.max_inline_comments, resolve_fixed=s.review.resolve_fixed,
                                     suggestions=s.review.suggestions, current_head=current)
+        if s.review.human_threads != "off":
+            res.threads = check_threads(gl, ctx.project["id"], iid, repo, llm, bot_id=bot.get("id"),
+                                        head_sha=ctx.head_sha, mr_web_url=mr.get("web_url", ""),
+                                        max_threads=s.review.max_human_threads)
         security_md = scan_result.to_markdown() if scan_result is not None else ""
         pipeline_status = None
         try:
@@ -140,8 +146,11 @@ def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any =
             pass
         overview = render_overview(review=review, publish=rep, head_sha=ctx.head_sha, security_md=security_md,
                                    usage=llm.usage.as_dict(), models=list(llm.usage.by_model),
-                                   pipeline_status=pipeline_status, notes=res.messages)
-        if review is None or review.findings or s.review.post_lgtm or security_md or (rep and rep.resolved):
+                                   pipeline_status=pipeline_status, notes=res.messages,
+                                   threads_md=threads_markdown(res.threads or []))
+        open_threads = [c for c in res.threads or [] if c.status == "open"]
+        if (review is None or review.findings or s.review.post_lgtm or security_md or (rep and rep.resolved)
+                or open_threads):
             state = {"head_sha": ctx.head_sha, "diff_hashes": review.diff_hashes if review else {},
                      **(_state_findings(review) if review else {})}
             publisher.upsert_overview(overview, state)
@@ -157,6 +166,30 @@ def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any =
                                         overview_md=overview, dotenv=dotenv,
                                         extra={"llm_usage": llm.usage.as_dict()})
         if review and _fails(review.max_severity(), s.output.fail_on):
+            res.exit_code = 1
+        if open_threads and s.review.human_threads == "fail":
+            res.messages.append(f"{len(open_threads)} reviewer thread(s) still look unaddressed")
+            res.exit_code = 1
+        return res
+    finally:
+        if temp:
+            repo.cleanup()
+        gl.close()
+
+
+def threads_flow(s: Settings, *, repo_path: str | None = None) -> FlowResult:
+    """Only the reviewer-thread check (no review, nothing posted). Exit 1 if any thread still looks open."""
+    res = FlowResult()
+    gl = gitlab_client(s)
+    project, iid = require_project(s), require_mr(s)
+    ctx = load_mr(gl, project, iid)
+    repo, temp = open_or_clone(s, ctx.project, repo_path=repo_path, mr_iid=iid)
+    try:
+        repo.checkout_mr_head(ctx.head_sha, iid)
+        res.threads = check_threads(gl, ctx.project["id"], iid, repo, make_llm(s), bot_id=gl.current_user().get("id"),
+                                    head_sha=ctx.head_sha, mr_web_url=ctx.mr.get("web_url", ""),
+                                    max_threads=s.review.max_human_threads)
+        if any(c.status == "open" for c in res.threads):
             res.exit_code = 1
         return res
     finally:

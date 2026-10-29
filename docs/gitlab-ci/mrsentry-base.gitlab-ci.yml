@@ -40,6 +40,10 @@ variables:
   MRSENTRY_MR_FIX: "true"                       # "false": list fixes in the MR overview but don't push them
   MRSENTRY_FIX_WHEN: "manual"                   # manual = a developer clicks to push the fix; or on_success
 
+  # Reviewer threads: "report" lists open threads that still look unaddressed in the overview.
+  MRSENTRY_REVIEW__HUMAN_THREADS: "off"         # off | report | fail
+  MRSENTRY_THREADS_GATE: "false"                # "true" adds mrsentry-threads, a blocking job (like the old -v)
+
   MRSENTRY_DISABLED: "false"                    # "true" turns every mrsentry job off
   AWS_REGION: eu-west-1
 
@@ -130,6 +134,17 @@ mrsentry-review:
       --child-image "$MRSENTRY_FIX_IMAGE"
       --fix-when "$MRSENTRY_FIX_WHEN"
   allow_failure: true                           # advisory: never blocks the merge
+
+# Merge gate: fails while open reviewer threads look unaddressed. Make it required to block the merge.
+mrsentry-threads:
+  extends: .mrsentry_base
+  rules:
+    - if: $MRSENTRY_DISABLED == "true" || $MRSENTRY_THREADS_GATE != "true"
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"   # mr (== auto)
+  script:
+    - mrsentry threads
+  allow_failure: false
 
 # Child pipeline written by mrsentry-review: the fix job, or a no-op that says why nothing is needed.
 mrsentry-fix:

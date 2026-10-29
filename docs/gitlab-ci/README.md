@@ -73,6 +73,8 @@ Set any of these under `variables:` in the project. Project variables win over t
 | `MRSENTRY_MR_FIX` | `true` | `false` lists fixes in the overview but doesn't push them. |
 | `MRSENTRY_FIX_WHEN` | `manual` | `on_success` pushes the fix without a click. |
 | `MRSENTRY_FIX_IMAGE` | per language | Image for fix jobs. It needs your build tool. |
+| `MRSENTRY_REVIEW__HUMAN_THREADS` | `off` | `report` adds the open reviewer threads that still look unaddressed to the overview. `fail` also fails the review job (which never blocks the merge). |
+| `MRSENTRY_THREADS_GATE` | `false` | `true` adds `mrsentry-threads`, a job that fails while reviewer threads look unaddressed. This replaces the old `-v` flag. |
 | `MRSENTRY_DISABLED` | `false` | `true` switches all mrsentry jobs off. |
 | `MRSENTRY_CI_REF` | `v0.1.0` | Keep it equal to the `ref:` in your include. The MR-fix child pipeline loads this file at that ref. |
 

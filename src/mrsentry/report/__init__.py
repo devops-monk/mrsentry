@@ -21,7 +21,7 @@ def _esc(s: str) -> str:
 
 def render_overview(*, review: ReviewResult | None, publish: PublishReport | None, head_sha: str,
                     security_md: str = "", usage: dict | None = None, models: list[str] | None = None,
-                    pipeline_status: str | None = None, notes: list[str] | None = None) -> str:
+                    pipeline_status: str | None = None, notes: list[str] | None = None, threads_md: str = "") -> str:
     lines = ["## 🛡️ mrsentry review", ""]
     if review is not None:
         counts = review.counts()
@@ -56,6 +56,8 @@ def render_overview(*, review: ReviewResult | None, publish: PublishReport | Non
             lines += ["", "</details>", ""]
         if publish and publish.resolved:
             lines += [f"✅ {len(publish.resolved)} previously reported issue(s) no longer detected and resolved.", ""]
+    if threads_md:
+        lines += [threads_md.strip(), ""]
     if security_md:
         lines += [security_md.strip(), ""]
     if pipeline_status in ("failed", "canceled"):

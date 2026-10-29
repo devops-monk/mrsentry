@@ -125,6 +125,12 @@ def _print_flow(res) -> int:
                    f"{len(p.resolved)} resolved, {len(p.overview_only)} overview-only")
         for e in p.errors:
             typer.echo(f"  error: {e}", err=True)
+    if res.threads is not None:
+        open_ = [c for c in res.threads if c.status != "addressed"]
+        typer.echo(f"reviewer threads: {len(res.threads)} checked, {len(open_)} not addressed")
+        for c in res.threads:
+            mark = {"addressed": "✓", "open": "✗", "unchecked": "?"}[c.status]
+            typer.echo(f"  {mark} {c.path}:{c.line} @{c.author}: {c.explanation}")
     if res.scan is not None:
         typer.echo(res.scan.summary_line())
     if res.fix is not None:
@@ -157,6 +163,23 @@ def review(config: str | None = ConfigOpt, mr_url: str | None = MrUrlOpt, projec
         from .flows import review_flow
 
         return _print_flow(review_flow(s, repo_path=repo_path))
+    _run(go)
+
+
+@app.command()
+def threads(config: str | None = ConfigOpt, mr_url: str | None = MrUrlOpt, project: str | None = ProjectOpt,
+            mr: int | None = MrOpt, gitlab_url: str | None = GitlabUrlOpt, repo_path: str | None = RepoPathOpt,
+            model: str | None = ModelOpt, verbose: bool = VerboseOpt) -> None:
+    """Check that open reviewer threads are addressed in the current code; exit 1 if any are not.
+
+    Use it as a merge gate. It only reads the MR: nothing is posted or resolved.
+    """
+    def go() -> int:
+        s = _settings(config, _overrides(mr_url=mr_url, project=project, mr=mr, gitlab_url=gitlab_url),
+                      verbose, model)
+        from .flows import threads_flow
+
+        return _print_flow(threads_flow(s, repo_path=repo_path))
     _run(go)
 
 

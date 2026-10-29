@@ -8,6 +8,7 @@
   - A second critic pass removes noise and duplicates.
   - Context lines get correct GitLab positions, so there are no `line_code can't be blank` errors.
 - ♻️ **Idempotent.** Re-runs never duplicate comments. Fixed issues get their threads resolved, and the single overview note is updated in place. Files whose diff didn't change are skipped.
+- 🧵 **Reviewer-thread check.** Optionally checks each open thread a person started against the code changed since the comment, and lists the ones that still look unaddressed. As a merge gate (`mrsentry threads`), it fails the job until they are fixed. It never resolves people's threads.
 - 🔐 **ECR-aware security.**
   - Pulls High/Critical findings and detects how each repository is scanned: basic or enhanced (Amazon Inspector), and scan-on-push or continuous.
   - Detects stale results and re-scans, or falls back to Trivy/Grype.
@@ -219,6 +220,7 @@ mrsentry run mr          [--image ...] [--fix-when on_success|manual] [--child-i
 mrsentry run scheduled   --image ... [--target-branch B]
 mrsentry ecr status      --image ...
 mrsentry doctor          [--offline] [--no-llm]
+mrsentry threads         --mr-url URL            # exit 1 if open reviewer threads look unaddressed (merge gate)
 mrsentry clear           --mr-url URL            # remove all mrsentry notes/drafts from an MR
 mrsentry config show | validate | init | docs [--readme README.md [--check]]
 ```
@@ -280,6 +282,8 @@ In CI, `CI_SERVER_URL`, `CI_PROJECT_ID` and `CI_MERGE_REQUEST_IID` are picked up
 | `review.skip_draft_mr` | `MRSENTRY_REVIEW__SKIP_DRAFT_MR` | bool | `false` | Skip MRs marked Draft. |
 | `review.resolve_fixed` | `MRSENTRY_REVIEW__RESOLVE_FIXED` | bool | `true` | Resolve bot threads whose finding no longer reproduces. |
 | `review.post_lgtm` | `MRSENTRY_REVIEW__POST_LGTM` | bool | `true` | Post an overview note even when there are no findings. |
+| `review.human_threads` | `MRSENTRY_REVIEW__HUMAN_THREADS` | Literal | `"off"` | Check open reviewer threads against the current code: report lists the unaddressed ones in the overview; fail also exits 1. Never resolves them. |
+| `review.max_human_threads` | `MRSENTRY_REVIEW__MAX_HUMAN_THREADS` | int | `30` | Most reviewer threads checked per run (one LLM call each). |
 | `ecr.enabled` | `MRSENTRY_ECR__ENABLED` | bool | `true` | Run the ECR vulnerability step when an image is given. |
 | `ecr.image` | `MRSENTRY_ECR__IMAGE` | str |  | ECR repository[:tag\|@digest] or full URI <acct>.dkr.ecr.<region>.amazonaws.com/<repo>:<tag>. |
 | `ecr.region` | `MRSENTRY_ECR__REGION` | str |  | AWS region (falls back to AWS_REGION / default chain). |

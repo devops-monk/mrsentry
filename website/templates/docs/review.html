@@ -62,6 +62,15 @@
   <li>Use <code>--full</code> to re-review everything, and <code>mrsentry clear</code> to remove all bot notes from an MR.</li>
 </ul>
 
+<h2 id="reviewer-threads">Reviewer threads</h2>
+<p>mrsentry can also check the threads people opened. For each unresolved, line-anchored thread it compares the code at the time of the comment with the changes made since, and asks the model whether the concern is addressed. Threads on files that haven't changed since the comment are reported as open without a model call.</p>
+<ul>
+  <li><code>review.human_threads: report</code> adds a <i>Reviewer threads</i> section to the overview note.</li>
+  <li><code>review.human_threads: fail</code> also makes the review exit 1 while any thread looks unaddressed.</li>
+  <li><code>mrsentry threads</code> runs only this check and exits 1, so it can be a required job that blocks the merge. It posts nothing.</li>
+</ul>
+<p>mrsentry never resolves or replies to a person's thread. The reviewer decides. The setting can't be changed from a repo's <code>.mrsentry.yml</code>, so an MR can't switch the gate off.</p>
+
 <h2 id="guidelines">Guidelines</h2>
 <p>Guidelines are short rules with ids that the reviewer applies, and findings cite them (<code>guideline_id</code>). Bundled packs: <code>general</code>, <code>java</code>, <code>python</code>, <code>typescript</code>. Add your own in <code>.mrsentry/guidelines.yml</code>:</p>
 <pre><code>- id: ACME-SQL-01

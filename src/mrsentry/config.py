@@ -144,6 +144,10 @@ class ReviewConfig(_Model):
     skip_draft_mr: bool = Field(False, description="Skip MRs marked Draft.")
     resolve_fixed: bool = Field(True, description="Resolve bot threads whose finding no longer reproduces.")
     post_lgtm: bool = Field(True, description="Post an overview note even when there are no findings.")
+    human_threads: Literal["off", "report", "fail"] = Field(
+        "off", description="Check open reviewer threads against the current code: report lists the unaddressed "
+        "ones in the overview; fail also exits 1. Never resolves them.")
+    max_human_threads: int = Field(30, description="Most reviewer threads checked per run (one LLM call each).")
 
 
 class OnStale(str, Enum):
