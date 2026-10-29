@@ -27,9 +27,11 @@ app = typer.Typer(add_completion=False, no_args_is_help=True, rich_markup_mode=N
 config_app = typer.Typer(no_args_is_help=True, help="Inspect and document configuration.")
 run_app = typer.Typer(no_args_is_help=True, help="Orchestrated pipeline flows.")
 ecr_app = typer.Typer(no_args_is_help=True, help="ECR helpers.")
+guidelines_app = typer.Typer(no_args_is_help=True, help="Team guideline packs.")
 app.add_typer(config_app, name="config")
 app.add_typer(run_app, name="run")
 app.add_typer(ecr_app, name="ecr")
+app.add_typer(guidelines_app, name="guidelines")
 
 log = logging.getLogger("mrsentry")
 
@@ -347,6 +349,26 @@ def config_show(config: str | None = ConfigOpt, repo_dir: str | None = typer.Opt
         data = redacted_dump(s)
         typer.echo(json.dumps(data, indent=2) if fmt == "json" else yaml.safe_dump(data, sort_keys=False))
         return 0
+    _run(go)
+
+
+@guidelines_app.command("test")
+def guidelines_test(config: str | None = ConfigOpt,
+                    repo_dir: str = typer.Option(".", "--repo-dir", help="Repository to test.")) -> None:
+    """Check pattern rules against their own `bad`/`good` examples (no LLM). Exit 1 on any problem."""
+    def go() -> int:
+        from pathlib import Path
+
+        from .guidelines import check_guidelines, load_guidelines
+
+        s, _ = load_settings(config, repo_dir=repo_dir)
+        rules = load_guidelines(s.review.guidelines, Path(repo_dir).resolve())
+        problems = check_guidelines(rules)
+        for g, msg in problems:
+            typer.echo(f"✗ {g.id}: {msg}")
+        n = sum(1 for g in rules if g.pattern)
+        typer.echo(f"{len(rules)} rule(s), {n} with a pattern, {len(problems)} problem(s)")
+        return 1 if problems else 0
     _run(go)
 
 

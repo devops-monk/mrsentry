@@ -36,6 +36,8 @@ class FakeGitLab:
         self._ids = count(1000)
         self.requests: list[tuple[str, str]] = []
         self.rejected_positions: list[dict] = []
+        self.issues: dict[int, dict] = {}      # iid -> issue
+        self.closes: list[int] = []            # iids the MR closes
 
     # ------------------------------------------------------------------------------------------------------
     def transport(self) -> httpx.MockTransport:
@@ -173,6 +175,12 @@ class FakeGitLab:
             if body.get("state_event") == "close":
                 x["state"] = "closed"
             return ok(x)
+        if path == f"{MR}/closes_issues" and m == "GET":
+            return ok([self.issues[i] for i in self.closes], headers={"X-Next-Page": ""})
+        mm = re.fullmatch(rf"{P}/issues/(\d+)", path)
+        if mm and m == "GET":
+            i = self.issues.get(int(mm.group(1)))
+            return ok(i) if i else ok({"message": "404 Issue Not Found"}, 404)
         if path == f"{P}/protected_branches":
             return ok([{"name": "main"}], headers={"X-Next-Page": ""})
         if path.startswith(f"{P}/repository/branches/"):

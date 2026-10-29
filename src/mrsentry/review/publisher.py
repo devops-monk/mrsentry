@@ -60,8 +60,9 @@ def render_finding(a: AnchoredFinding, *, suggestions: bool = True) -> str:
         else:
             lang = ""
             parts += ["", "Possible fix:", f"{fence}{lang}", f.suggestion.code.rstrip("\n"), fence]
-    parts += ["", f"<sub>mrsentry · confidence {f.confidence:.0%}"
-              + (" · verified with repo tools" if f.verified_by_tools else "") + "</sub>",
+    origin = {"secret": "secret scan", "rule": f"matched rule `{f.guideline_id}`"}.get(a.origin)
+    parts += ["", "<sub>mrsentry · " + (origin or f"confidence {f.confidence:.0%}"
+                                        + (" · verified with repo tools" if f.verified_by_tools else "")) + "</sub>",
               FINDING_MARK.format(fp=a.fingerprint)]
     return "\n".join(parts)
 

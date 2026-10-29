@@ -57,6 +57,11 @@ fix:
     uv: uv sync
   allow_llm_repair: true
 
+issues:
+  # GitLab issues the MR closes (or names in its branch) are used automatically.
+  # jira_url: https://jira.example.com   # or $JIRA_URL; token from $JIRA_API_TOKEN (+ $JIRA_USER on Jira Cloud)
+  # jira_projects: [PAY, CORE]
+
 output:
   dir: mrsentry-out
   formats: [json, markdown, codequality, dotenv]

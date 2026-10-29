@@ -148,6 +148,29 @@ class ReviewConfig(_Model):
         "off", description="Check open reviewer threads against the current code: report lists the unaddressed "
         "ones in the overview; fail also exits 1. Never resolves them.")
     max_human_threads: int = Field(30, description="Most reviewer threads checked per run (one LLM call each).")
+    secrets: bool = Field(True, description="Flag secrets on added lines as critical findings (no LLM). Secrets are "
+                          "always redacted from text sent to the model.")
+    guide: bool = Field(True, description="Add a reviewer guide (key changes, where to look) to the overview.")
+    guide_diagram_min_files: int = Field(6, description="Add a Mermaid diagram to the guide when the MR touches at "
+                                         "least this many files (0 = never).")
+
+
+class IssuesConfig(_Model):
+    enabled: bool = Field(True, description="Give the reviewer the issues this MR implements, so it can check the "
+                          "change against them.")
+    gitlab: bool = Field(True, description="Use GitLab issues the MR closes (`Closes #12`) or names in its branch "
+                         "(`12-add-login`).")
+    jira_url: str = Field("", description="Jira base URL, e.g. https://jira.example.com. Defaults to $JIRA_URL. "
+                          "Empty = Jira off.")
+    jira_user_env: str = Field("JIRA_USER", description="Env var with the Jira user (Jira Cloud: email). If unset, "
+                               "the token is sent as a Bearer personal access token (Jira Server/Data Center).")
+    jira_token_env: str = Field("JIRA_API_TOKEN", description="Env var with the Jira API token or PAT.")
+    jira_projects: list[str] = Field(default_factory=list, description="Only look up keys of these Jira projects, "
+                                     "e.g. [PAY, CORE]. Empty = any KEY-123 found in the title, branch or description.")
+    jira_fields: list[str] = Field(default_factory=list, description="Extra Jira fields to include, e.g. an "
+                                   "acceptance-criteria custom field `customfield_10100`.")
+    max_issues: int = Field(3, description="Most linked issues fetched per MR.")
+    max_chars: int = Field(3000, description="Characters kept from each issue description.")
 
 
 class OnStale(str, Enum):
@@ -232,6 +255,7 @@ class Settings(_Model):
     review: ReviewConfig = Field(default_factory=ReviewConfig)
     ecr: ECRConfig = Field(default_factory=ECRConfig)
     fix: FixConfig = Field(default_factory=FixConfig)
+    issues: IssuesConfig = Field(default_factory=IssuesConfig)
     output: OutputConfig = Field(default_factory=OutputConfig)
     dry_run: bool = Field(False, description="Do everything except write to GitLab / push.")
     log_level: str = Field("INFO", description="DEBUG, INFO, WARNING, ERROR.")

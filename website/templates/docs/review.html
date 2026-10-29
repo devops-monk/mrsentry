@@ -27,7 +27,9 @@
   <li><b>Imports and referenced symbols</b> from the changed file.</li>
   <li><b>Matching guideline rules</b> for the file type, and your team conventions from <code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>.mrsentry/REVIEW.md</code>, <code>CONTRIBUTING.md</code>, <code>CODING_GUIDELINES.md</code> and <code>docs/architecture.md</code>.</li>
   <li><b>The MR title and description</b>, plus an overview of every file changed in the MR.</li>
+  <li><b>Linked issues.</b> GitLab issues the MR closes (or that its branch is named after, like <code>12-add-login</code>) and Jira tickets named in the title, branch or description. The reviewer also reports where the change clearly misses or contradicts what the issue asks for.</li>
 </ul>
+<p>Before anything is sent, every prompt and every tool result is scanned for secrets, and each value is replaced with a placeholder such as <code>[REDACTED-SECRET-1a2b3c]</code>.</p>
 <p>Files are ordered by risk. Paths that mention auth, login, tokens, crypto, sessions, permissions, payments, SQL or queries go first, then the largest changes. Files with more than <code>review.max_file_diff_lines</code> changed lines are reviewed one group of hunks at a time. Up to <code>review.concurrency</code> units run in parallel.</p>
 
 <h2 id="tools">Agent tools</h2>
@@ -62,6 +64,19 @@
   <li>Use <code>--full</code> to re-review everything, and <code>mrsentry clear</code> to remove all bot notes from an MR.</li>
 </ul>
 
+<h2 id="secrets">Secret detection</h2>
+<p>Added lines are scanned for private keys, AWS keys, GitLab, GitHub and Slack tokens, cloud API keys, JWTs, passwords in URLs and hard-coded credentials. This doesn't use the LLM. A hit becomes a <b>Critical</b> finding that says to rotate the secret, because deleting it later doesn't remove it from git history. The comment, the overview and the saved state only hold a masked form like <code>glpa****</code>.</p>
+<p>Excluded files are scanned too, and lockfiles are skipped. Add <code>gitleaks:allow</code> or <code>mrsentry:allow-secret</code> to a line holding a test value. Even then, the value is still redacted before the model sees it. Turn detection off with <code>review.secrets: false</code>. A repo's own <code>.mrsentry.yml</code> can't turn it off.</p>
+
+<h2 id="guide">Reviewer guide</h2>
+<p>The overview note starts with a short guide for the human reviewer:</p>
+<ul>
+  <li>the MR's <b>key changes</b>, grouped into logical pieces rather than one row per file;</li>
+  <li>the places to <b>look at closely</b>, and why;</li>
+  <li>for MRs touching at least <code>review.guide_diagram_min_files</code> files, a <b>Mermaid diagram</b> of how the changed parts fit together.</li>
+</ul>
+<p>Generating the guide costs one extra model call. If it fails, the review is posted without it. Turn it off with <code>review.guide: false</code>.</p>
+
 <h2 id="reviewer-threads">Reviewer threads</h2>
 <p>mrsentry can also check the threads people opened. For each unresolved, line-anchored thread it compares the code at the time of the comment with the changes made since, and asks the model whether the concern is addressed. Threads on files that haven't changed since the comment are reported as open without a model call.</p>
 <ul>
@@ -84,6 +99,16 @@
 
 - id: PY-005          <span class="c"># same id as a bundled rule: overrides it</span>
   disabled: true      <span class="c"># ...or turns it off</span></code></pre>
+<p><b>Pattern rules.</b> Give a rule a <code>pattern</code> (a regular expression) and mrsentry also matches it against every added line, skipping comment lines. A match is reported straight away, with no LLM call and no critic pass. Bundled examples catch TLS verification being turned off in Python, Node and Java. <code>mrsentry guidelines test</code> checks that each pattern matches the rule's <code>bad</code> example and doesn't match its <code>good</code> one, so you can run it in the CI of your guidelines repo.</p>
+<pre><code>- id: ACME-JAVA-02
+  title: No System.exit in services
+  severity: high
+  category: reliability
+  files: ["**/*.java"]
+  pattern: 'System\.exit\('
+  description: Kills the whole JVM, including other requests in flight.
+  bad: System.exit(1);
+  good: throw new IllegalStateException("config missing");</code></pre>
 <p>Choose which packs load with <code>review.guidelines</code>. Entries can be <code>bundled:&lt;name&gt;</code>, <code>repo:&lt;path&gt;</code> or an absolute path. Free-form team instructions go in <code>review.extra_instructions</code>, and the comment language is set with <code>review.language</code>.</p>
 
 <h2 id="repo-config">Per-repository settings</h2>

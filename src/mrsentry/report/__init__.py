@@ -19,9 +19,28 @@ def _esc(s: str) -> str:
     return s.replace("|", "\\|").replace("\n", " ")
 
 
+def guide_markdown(g) -> str:
+    if not (g.key_changes or g.review_focus):
+        return ""
+    lines = ["### 🧭 Reviewer guide", ""]
+    if g.key_changes:
+        lines += ["| Change | Files | What and why |", "|---|---|---|"]
+        for c in g.key_changes:
+            files = ", ".join(f"`{_esc(f)}`" for f in c.files[:4]) + (" …" if len(c.files) > 4 else "")
+            lines.append(f"| **{_esc(c.title)}** | {files} | {_esc(c.detail)} |")
+        lines.append("")
+    if g.review_focus:
+        lines += ["**Look closely at:**", *[f"- {_esc(x)}" for x in g.review_focus], ""]
+    if g.diagram:
+        lines += ["<details><summary>How the changed parts fit together</summary>", "", "```mermaid", g.diagram,
+                  "```", "", "</details>", ""]
+    return "\n".join(lines).rstrip()
+
+
 def render_overview(*, review: ReviewResult | None, publish: PublishReport | None, head_sha: str,
                     security_md: str = "", usage: dict | None = None, models: list[str] | None = None,
-                    pipeline_status: str | None = None, notes: list[str] | None = None, threads_md: str = "") -> str:
+                    pipeline_status: str | None = None, notes: list[str] | None = None, threads_md: str = "",
+                    issues: list | None = None) -> str:
     lines = ["## 🛡️ mrsentry review", ""]
     if review is not None:
         counts = review.counts()
@@ -30,6 +49,9 @@ def render_overview(*, review: ReviewResult | None, publish: PublishReport | Non
         lines.append("")
         if review.summary:
             lines += [review.summary.strip(), ""]
+        if issues:
+            lines += ["**Linked:** " + " · ".join(f"[{_esc(i.key)}]({i.url}) {_esc(i.title)}" if i.url else
+                                                 f"{_esc(i.key)} {_esc(i.title)}" for i in issues), ""]
         lines += ["| " + " | ".join(f"{SEV_EMOJI[s.value]} {s.value.capitalize()}" for s in Severity) + " |",
                   "|" + "---|" * len(Severity),
                   "| " + " | ".join(str(counts[s.value]) for s in Severity) + " |", ""]
@@ -46,6 +68,8 @@ def render_overview(*, review: ReviewResult | None, publish: PublishReport | Non
             if len(review.findings) > 40:
                 lines.append(f"| | | … {len(review.findings) - 40} more |")
             lines.append("")
+        if review.guide:
+            lines += [guide_markdown(review.guide), ""]
         if publish and publish.overview_only:
             lines += ["<details><summary>Findings not attachable to a diff line "
                       f"({len(publish.overview_only)})</summary>", ""]

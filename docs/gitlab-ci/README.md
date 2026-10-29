@@ -57,6 +57,9 @@ These are usually inherited from the group. They're the same variables the old `
 | `AZURE_OPENAI_API_KEY` | Masked. |
 | `AZURE_OPENAI_API_DEPLOYMENT_NAME` | e.g. `gpt-4o` |
 | `AZURE_OPENAI_API_VERSION` | Optional. Default `2024-10-21`. |
+| `JIRA_URL` | Optional. Your Jira base URL. With it, Jira tickets named in the MR title, branch or description are given to the reviewer. |
+| `JIRA_API_TOKEN` | Optional, masked. A Jira personal access token (Server/Data Center), or an API token on Jira Cloud. |
+| `JIRA_USER` | Optional. Only for Jira Cloud: the email that owns the API token. |
 
 ## Options
 

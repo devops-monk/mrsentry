@@ -69,3 +69,17 @@ class CriticOutput(BaseModel):
     decisions: list[CriticDecision] = Field(default_factory=list)
     overall_summary: str = Field("", description="3-5 sentence summary of the whole MR for the overview note.")
     verdict: Literal["approve", "comment", "request_changes"] = Field("comment")
+
+
+class GuideChange(BaseModel):
+    title: str = Field(..., description="What changed, in a few words (e.g. 'New refund endpoint').")
+    files: list[str] = Field(default_factory=list, description="Main files for this change.")
+    detail: str = Field("", description="One or two sentences: what it does and why it matters.")
+
+
+class ReviewerGuide(BaseModel):
+    key_changes: list[GuideChange] = Field(default_factory=list, description="2-6 logical changes, most important "
+                                           "first. Group related files.")
+    review_focus: list[str] = Field(default_factory=list, description="1-4 places a human reviewer should read "
+                                    "most carefully, and why.")
+    diagram: str = Field("", description="Mermaid `flowchart` of how the changed parts interact, or empty.")

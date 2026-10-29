@@ -46,3 +46,12 @@
   category: security
   files: ["**/*.java", "**/*.kt"]
   description: Binding request bodies directly to JPA entities allowing clients to set id/role/owner fields.
+- id: JAVA-009
+  title: TLS hostname or certificate verification disabled
+  severity: high
+  category: security
+  files: ["**/*.java", "**/*.kt"]
+  pattern: 'NoopHostnameVerifier|ALLOW_ALL_HOSTNAME_VERIFIER|TrustAllStrategy|\(\s*\w+\s*,\s*\w+\s*\)\s*->\s*true\s*\)'
+  description: Accepting every hostname or certificate lets anyone on the network path read or change the traffic.
+  bad: "HttpClients.custom().setSSLHostnameVerifier(NoopHostnameVerifier.INSTANCE).build();"
+  good: "HttpClients.custom().setSSLContext(SSLContexts.custom().loadTrustMaterial(trustStore, null).build()).build();"

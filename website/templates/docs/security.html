@@ -21,6 +21,9 @@
 <p>GitLab and AWS credentials are <b>hard-denied</b>, even if someone lists them in <code>fix.build_env_passthrough</code>. That covers <code>MRSENTRY_GITLAB_TOKEN</code>, <code>GITLAB_TOKEN</code>, the variable named in <code>gitlab.token_env</code>, <code>CI_JOB_TOKEN</code>, CI JWTs and ID tokens, the AWS keys, the session token and the web-identity token file.</p>
 <p>The passthrough list exists for registry credentials that builds legitimately need, such as <code>NEXUS_PASSWORD</code> for <code>settings.xml</code> or <code>NPM_TOKEN</code> for <code>.npmrc</code>.</p>
 
+<h2 id="redaction">Secrets are redacted before the model</h2>
+<p>Every review prompt, every agent tool result and every reviewer-thread check is scanned for secret-looking values before it goes to the LLM. Each value is replaced with a stable placeholder. Detected secrets are reported as findings in a masked form only, so they never appear in comments, artifacts or LLM transcripts.</p>
+
 <h2 id="git">Git credentials stay out of URLs and logs</h2>
 <p>The token is passed to git as an HTTP header through <code>GIT_CONFIG_*</code> environment entries. It never appears in a clone URL, <code>argv</code>, <code>.git/config</code> or a log. Error output is scrubbed before it's printed. CI checkouts that embed the job token in <code>origin</code> get a separate, credential-free push remote.</p>
 

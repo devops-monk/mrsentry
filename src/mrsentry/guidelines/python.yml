@@ -40,3 +40,12 @@
   category: security
   files: ["**/*.py"]
   description: cursor.execute(f"... {x}") or .format/% with user input; use parameters.
+- id: PY-008
+  title: TLS certificate verification disabled
+  severity: high
+  category: security
+  files: ["**/*.py"]
+  pattern: '\bverify\s*=\s*False\b'
+  description: verify=False turns off certificate checks, so any machine on the network path can read or change the traffic.
+  bad: requests.get(url, verify=False, timeout=5)
+  good: requests.get(url, verify="/etc/ssl/certs/ca-bundle.crt", timeout=5)

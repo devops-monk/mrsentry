@@ -140,6 +140,17 @@ class GitLabClient:
     def mr_discussions(self, project: str | int, iid: int) -> list[dict]:
         return self.paginate(f"/projects/{project_ref(project)}/merge_requests/{iid}/discussions")
 
+    def mr_closes_issues(self, project: str | int, iid: int) -> list[dict]:
+        return self.paginate(f"/projects/{project_ref(project)}/merge_requests/{iid}/closes_issues")
+
+    def issue(self, project: str | int, issue_iid: int) -> dict | None:
+        try:
+            return self.get(f"/projects/{project_ref(project)}/issues/{issue_iid}")
+        except GitLabError as e:
+            if e.status == 404:
+                return None
+            raise
+
     def mr_notes(self, project: str | int, iid: int) -> list[dict]:
         return self.paginate(f"/projects/{project_ref(project)}/merge_requests/{iid}/notes", sort="asc")
 

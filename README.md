@@ -8,6 +8,9 @@
   - A second critic pass removes noise and duplicates.
   - Context lines get correct GitLab positions, so there are no `line_code can't be blank` errors.
 - ♻️ **Idempotent.** Re-runs never duplicate comments. Fixed issues get their threads resolved, and the single overview note is updated in place. Files whose diff didn't change are skipped.
+- 🔑 **Secret detection.** Keys, tokens, private keys and passwords on added lines become Critical findings with no LLM call, and the comment never repeats the secret. Every prompt and tool result is redacted before it reaches the model.
+- 🎫 **Checks the change against the ticket.** GitLab issues the MR closes and Jira tickets named in its title, branch or description go to the reviewer, so it can flag where the change misses what was asked for.
+- 🧭 **Reviewer guide.** The overview groups the MR into its key changes and says where a human reviewer should look first, with a Mermaid diagram for larger MRs.
 - 🧵 **Reviewer-thread check.** Optionally checks each open thread a person started against the code changed since the comment, and lists the ones that still look unaddressed. As a merge gate (`mrsentry threads`), it fails the job until they are fixed. It never resolves people's threads.
 - 🔐 **ECR-aware security.**
   - Pulls High/Critical findings and detects how each repository is scanned: basic or enhanced (Amazon Inspector), and scan-on-push or continuous.
@@ -222,6 +225,7 @@ mrsentry ecr status      --image ...
 mrsentry doctor          [--offline] [--no-llm]
 mrsentry threads         --mr-url URL            # exit 1 if open reviewer threads look unaddressed (merge gate)
 mrsentry clear           --mr-url URL            # remove all mrsentry notes/drafts from an MR
+mrsentry guidelines test [--repo-dir .]        # check pattern rules against their bad/good examples (no LLM)
 mrsentry config show | validate | init | docs [--readme README.md [--check]]
 ```
 
@@ -233,9 +237,10 @@ In CI, `CI_SERVER_URL`, `CI_PROJECT_ID` and `CI_MERGE_REQUEST_IID` are picked up
 
 - **Environment values** are parsed as YAML, e.g. `MRSENTRY_REVIEW__EXCLUDE='["**/gen/**"]'` or `MRSENTRY_REVIEW__MAX_INLINE_COMMENTS=10`.
 - **GitLab token lookup:** `MRSENTRY_GITLAB_TOKEN`, then `gitlab.token_env` (any variable name you choose), then `GITLAB_TOKEN`. Whichever variable holds it is always hidden from build/test subprocesses.
+- **Linked issues:** GitLab issues come from the MR's `closes_issues` and a branch named like `12-add-login`. For Jira, set `JIRA_URL` and `JIRA_API_TOKEN` (and `JIRA_USER` with an email on Jira Cloud; without it the token is sent as a Server/Data Center personal access token). Limit lookups with `issues.jira_projects`, and add acceptance-criteria fields with `issues.jira_fields`.
 - **Starter file:** `mrsentry config init` writes an annotated example (`mrsentry.yml`).
 - **Repo-level `.mrsentry.yml`:** this file comes from the MR branch, so the MR author controls it. It may only set review/fix *behaviour*: `review.{categories, min_severity, min_confidence, max_inline_comments, include, exclude, guidelines, extra_instructions, language, suggestions, skip_draft_mr, post_lgtm}`, `ecr.{min_severity, ignore, include_os_packages}` and `fix.{strategy, allow_major_upgrades, labels, draft_mr}`. LLM endpoints, tokens, verify commands and cost limits are ignored there, with a warning.
-- **Team guidelines:** add `.mrsentry/guidelines.yml`. Rules have an id, severity, category, file globs, description and bad/good examples, and findings cite the rule id. Bundled packs: `general`, `java`, `python`, `typescript`. Same-id rules override them, and `disabled: true` turns a rule off. Conventions in `AGENTS.md`, `CONTRIBUTING.md` and `.mrsentry/REVIEW.md` are also read.
+- **Team guidelines:** add `.mrsentry/guidelines.yml`. Rules have an id, severity, category, file globs, description and bad/good examples, and findings cite the rule id. Bundled packs: `general`, `java`, `python`, `typescript`. Same-id rules override them, and `disabled: true` turns a rule off. A rule with a `pattern:` (regex) is also matched on every added line, so a hit is reported with certainty and without an LLM call; `mrsentry guidelines test` checks each pattern against the rule's own `bad` and `good` examples. Conventions in `AGENTS.md`, `CONTRIBUTING.md` and `.mrsentry/REVIEW.md` are also read.
 
 ### Parameter reference
 
@@ -284,6 +289,9 @@ In CI, `CI_SERVER_URL`, `CI_PROJECT_ID` and `CI_MERGE_REQUEST_IID` are picked up
 | `review.post_lgtm` | `MRSENTRY_REVIEW__POST_LGTM` | bool | `true` | Post an overview note even when there are no findings. |
 | `review.human_threads` | `MRSENTRY_REVIEW__HUMAN_THREADS` | Literal | `"off"` | Check open reviewer threads against the current code: report lists the unaddressed ones in the overview; fail also exits 1. Never resolves them. |
 | `review.max_human_threads` | `MRSENTRY_REVIEW__MAX_HUMAN_THREADS` | int | `30` | Most reviewer threads checked per run (one LLM call each). |
+| `review.secrets` | `MRSENTRY_REVIEW__SECRETS` | bool | `true` | Flag secrets on added lines as critical findings (no LLM). Secrets are always redacted from text sent to the model. |
+| `review.guide` | `MRSENTRY_REVIEW__GUIDE` | bool | `true` | Add a reviewer guide (key changes, where to look) to the overview. |
+| `review.guide_diagram_min_files` | `MRSENTRY_REVIEW__GUIDE_DIAGRAM_MIN_FILES` | int | `6` | Add a Mermaid diagram to the guide when the MR touches at least this many files (0 = never). |
 | `ecr.enabled` | `MRSENTRY_ECR__ENABLED` | bool | `true` | Run the ECR vulnerability step when an image is given. |
 | `ecr.image` | `MRSENTRY_ECR__IMAGE` | str |  | ECR repository[:tag\|@digest] or full URI <acct>.dkr.ecr.<region>.amazonaws.com/<repo>:<tag>. |
 | `ecr.region` | `MRSENTRY_ECR__REGION` | str |  | AWS region (falls back to AWS_REGION / default chain). |
@@ -314,6 +322,15 @@ In CI, `CI_SERVER_URL`, `CI_PROJECT_ID` and `CI_MERGE_REQUEST_IID` are picked up
 | `fix.commit_author_name` | `MRSENTRY_FIX__COMMIT_AUTHOR_NAME` | str | `"mrsentry-bot"` | Git author name for fix commits. |
 | `fix.commit_author_email` | `MRSENTRY_FIX__COMMIT_AUTHOR_EMAIL` | str | `"mrsentry-bot@noreply.local"` | Git author email. |
 | `fix.registry_mirrors` | `MRSENTRY_FIX__REGISTRY_MIRRORS` | dict |  | Registry base URLs per ecosystem (maven, npm, pypi) for upgrade lookups, e.g. Nexus/Artifactory. |
+| `issues.enabled` | `MRSENTRY_ISSUES__ENABLED` | bool | `true` | Give the reviewer the issues this MR implements, so it can check the change against them. |
+| `issues.gitlab` | `MRSENTRY_ISSUES__GITLAB` | bool | `true` | Use GitLab issues the MR closes (`Closes #12`) or names in its branch (`12-add-login`). |
+| `issues.jira_url` | `MRSENTRY_ISSUES__JIRA_URL` | str |  | Jira base URL, e.g. https://jira.example.com. Defaults to $JIRA_URL. Empty = Jira off. |
+| `issues.jira_user_env` | `MRSENTRY_ISSUES__JIRA_USER_ENV` | str | `"JIRA_USER"` | Env var with the Jira user (Jira Cloud: email). If unset, the token is sent as a Bearer personal access token (Jira Server/Data Center). |
+| `issues.jira_token_env` | `MRSENTRY_ISSUES__JIRA_TOKEN_ENV` | str | `"JIRA_API_TOKEN"` | Env var with the Jira API token or PAT. |
+| `issues.jira_projects` | `MRSENTRY_ISSUES__JIRA_PROJECTS` | list |  | Only look up keys of these Jira projects, e.g. [PAY, CORE]. Empty = any KEY-123 found in the title, branch or description. |
+| `issues.jira_fields` | `MRSENTRY_ISSUES__JIRA_FIELDS` | list |  | Extra Jira fields to include, e.g. an acceptance-criteria custom field `customfield_10100`. |
+| `issues.max_issues` | `MRSENTRY_ISSUES__MAX_ISSUES` | int | `3` | Most linked issues fetched per MR. |
+| `issues.max_chars` | `MRSENTRY_ISSUES__MAX_CHARS` | int | `3000` | Characters kept from each issue description. |
 | `output.dir` | `MRSENTRY_OUTPUT__DIR` | str | `"mrsentry-out"` | Directory for JSON/SARIF/CodeQuality/dotenv artifacts. |
 | `output.formats` | `MRSENTRY_OUTPUT__FORMATS` | list | `["json", "codequality", "dotenv", "markdown"]` | Artifacts to write: json, markdown, sarif, codequality, dotenv. |
 | `output.save_llm_transcripts` | `MRSENTRY_OUTPUT__SAVE_LLM_TRANSCRIPTS` | bool | `false` | Store every prompt/response for audit (may hold code). |

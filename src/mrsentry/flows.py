@@ -22,10 +22,11 @@ from .context import (
     require_project,
 )
 from .errors import ConfigError
+from .issues import jira_client, linked_issues
 from .report import render_overview, write_artifacts
 from .review.engine import AnchoredFinding, ReviewEngine, ReviewResult
 from .review.publisher import Publisher, PublishReport
-from .review.schema import Finding
+from .review.schema import Finding, ReviewerGuide
 from .review.threads import ThreadCheck, check_threads, threads_markdown
 
 log = logging.getLogger(__name__)
@@ -58,7 +59,10 @@ def _state_findings(review: ReviewResult) -> dict:
         f = a.finding.model_dump(mode="json", exclude={"suggestion"})
         f["body"] = f["body"][:500]
         out.append({"finding": f, "line": a.line, "side": a.side})
-    return {"findings": out, "summary": review.summary[:2000], "verdict": review.verdict}
+    state: dict[str, Any] = {"findings": out, "summary": review.summary[:2000], "verdict": review.verdict}
+    if review.guide:
+        state["guide"] = review.guide.model_dump(mode="json")
+    return state
 
 
 def _carry_forward(review: ReviewResult, prev: dict, publisher: Publisher) -> None:
@@ -120,15 +124,25 @@ def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any =
         prev_hashes = prev.get("diff_hashes", {}) if s.review.incremental else {}
 
         llm = make_llm(s)
+        jira = jira_client(s.issues)
+        try:
+            issues, issue_notes = linked_issues(s.issues, gl, ctx.project["id"], mr, jira=jira)
+        finally:
+            if jira:
+                jira.close()
+        res.messages += issue_notes
         review: ReviewResult | None = None
         rep: PublishReport | None = None
         if s.review.enabled:
             engine = ReviewEngine(s.review, llm, repo.path, head_sha=ctx.head_sha, previous_hashes=prev_hashes)
-            review = engine.run(ctx.files, title=mr.get("title", ""), description=mr.get("description") or "")
+            review = engine.run(ctx.files, title=mr.get("title", ""), description=mr.get("description") or "",
+                                issues="\n\n".join(i.prompt() for i in issues))
             # carry forward hashes for files skipped as unchanged
             merged_hashes = {**prev.get("diff_hashes", {}), **review.diff_hashes}
             review.diff_hashes = merged_hashes
             _carry_forward(review, prev, publisher)
+            if review.guide is None and not review.reviewed_files and prev.get("guide"):
+                review.guide = ReviewerGuide.model_validate(prev["guide"])  # nothing re-reviewed: keep the old one
             current = gl.mr(ctx.project["id"], iid).get("sha")
             rep = publisher.publish(review.findings, reviewed_files=review.reviewed_files,
                                     max_inline=s.review.max_inline_comments, resolve_fixed=s.review.resolve_fixed,
@@ -147,7 +161,7 @@ def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any =
         overview = render_overview(review=review, publish=rep, head_sha=ctx.head_sha, security_md=security_md,
                                    usage=llm.usage.as_dict(), models=list(llm.usage.by_model),
                                    pipeline_status=pipeline_status, notes=res.messages,
-                                   threads_md=threads_markdown(res.threads or []))
+                                   threads_md=threads_markdown(res.threads or []), issues=issues)
         open_threads = [c for c in res.threads or [] if c.status == "open"]
         if (review is None or review.findings or s.review.post_lgtm or security_md or (rep and rep.resolved)
                 or open_threads):

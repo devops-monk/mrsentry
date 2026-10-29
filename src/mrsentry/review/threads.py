@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from ..gitlab import GitLabClient
 from ..llm import LLM
 from ..repo import Repo
+from .secrets import redact
 
 log = logging.getLogger(__name__)
 
@@ -123,7 +124,7 @@ def check_thread(d: dict, repo: Repo, llm: LLM, *, head_sha: str, mr_web_url: st
         parts += ["Changes to this file since the comment:", "```diff", changes[:MAX_DIFF_CHARS], "```", ""]
     parts += ["Current code:", "```", _numbered(current, _locate(current, original, ln)), "```"]
     verdict = llm.structured("summarize", [{"role": "system", "content": THREADS_SYSTEM},
-                                           {"role": "user", "content": "\n".join(parts)}],
+                                           {"role": "user", "content": redact("\n".join(parts))}],
                              ThreadVerdict, tool_name="submit_verdict",
                              tool_description="Submit whether the thread is addressed.")
     return result("addressed" if verdict.addressed else "open", verdict.explanation.strip())

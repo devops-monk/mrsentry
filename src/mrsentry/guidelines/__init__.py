@@ -1,10 +1,16 @@
-"""Guideline packs: bundled YAML rules + repo/org overrides. Rules with the same id override earlier ones."""
+"""Guideline packs: bundled YAML rules + repo/org overrides. Rules with the same id override earlier ones.
+
+A rule with a `pattern` (regex) is also checked deterministically: every added line it matches becomes a finding
+without an LLM call. `bad` must match the pattern and `good` must not (`mrsentry guidelines test`).
+"""
 
 from __future__ import annotations
 
 import fnmatch
 import logging
+import re
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 
 import yaml
@@ -24,6 +30,21 @@ class Guideline:
     bad: str = ""
     good: str = ""
     disabled: bool = False
+    pattern: str = ""
+
+    @cached_property
+    def regex(self) -> re.Pattern[str] | None:
+        if not self.pattern:
+            return None
+        try:
+            return re.compile(self.pattern)
+        except re.error as e:
+            log.warning("guideline %s: invalid pattern %r: %s", self.id, self.pattern, e)
+            return None
+
+    def matches(self, line: str) -> bool:
+        rx = self.regex
+        return bool(rx and rx.search(line))
 
     def applies_to(self, path: str) -> bool:
         return any(fnmatch.fnmatch(path, g) or (g.startswith("**/") and fnmatch.fnmatch(path, g[3:]))
@@ -78,6 +99,25 @@ def load_guidelines(specs: list[str], repo_root: Path | None) -> list[Guideline]
         for g in _load_file(path):
             by_id[g.id] = g
     return [g for g in by_id.values() if not g.disabled]
+
+
+def check_guidelines(guidelines: list[Guideline]) -> list[tuple[Guideline, str]]:
+    """Check every pattern rule against its own examples: some `bad` line must match, no `good` line may."""
+    problems: list[tuple[Guideline, str]] = []
+    for g in guidelines:
+        if not g.pattern:
+            continue
+        if g.regex is None:
+            problems.append((g, f"pattern does not compile: {g.pattern!r}"))
+            continue
+        if not g.bad:
+            problems.append((g, "pattern rule has no `bad` example to test against"))
+        elif not any(g.matches(ln) for ln in g.bad.splitlines()):
+            problems.append((g, "pattern does not match its `bad` example"))
+        hit = next((ln for ln in g.good.splitlines() if g.matches(ln)), None)
+        if hit is not None:
+            problems.append((g, f"pattern matches its `good` example: {hit.strip()!r}"))
+    return problems
 
 
 def for_file(guidelines: list[Guideline], path: str) -> list[Guideline]:

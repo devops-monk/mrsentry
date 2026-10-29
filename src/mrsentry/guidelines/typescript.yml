@@ -40,3 +40,12 @@
   category: security
   files: ["**/*.ts", "**/*.js"]
   description: Catastrophic backtracking regex applied to user input.
+- id: TS-008
+  title: TLS certificate verification disabled
+  severity: high
+  category: security
+  files: ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.mjs", "**/*.cjs"]
+  pattern: 'rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*["'']?0'
+  description: Turning off certificate checks lets anyone on the network path read or change the traffic.
+  bad: "const agent = new https.Agent({ rejectUnauthorized: false });"
+  good: "const agent = new https.Agent({ ca: fs.readFileSync(caPath) });"
