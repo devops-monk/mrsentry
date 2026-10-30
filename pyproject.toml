@@ -1,6 +1,6 @@
 [project]
 name = "mrsentry"
-version = "0.1.1"
+version = "0.1.2"
 description = "AI merge-request reviewer for GitLab with full-repo context, plus AWS ECR vulnerability auto-fix"
 readme = "README.md"
 requires-python = ">=3.11"

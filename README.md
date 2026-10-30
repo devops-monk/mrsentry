@@ -93,11 +93,11 @@ Each one has a diagram, the pipeline code, the command and its settings on the [
 
 | Method | Command |
 |---|---|
-| Standalone binary, no Python needed (Linux amd64/arm64 with glibc 2.26+, macOS arm64/amd64) | `tar -xzf mrsentry-0.1.1-linux-amd64.tar.gz -C /opt && ln -sf /opt/mrsentry/mrsentry /usr/local/bin/mrsentry` |
+| Standalone binary, no Python needed (Linux amd64/arm64 with glibc 2.26+, macOS arm64/amd64) | `tar -xzf mrsentry-0.1.2-linux-amd64.tar.gz -C /opt && ln -sf /opt/mrsentry/mrsentry /usr/local/bin/mrsentry` |
 | Clone + installer (Debian/Ubuntu/AL2/AL2023/RHEL/macOS) | `git clone https://gitlab.example.com/platform/mrsentry.git && sh mrsentry/install.sh` |
-| uv, from git | `uv tool install git+https://gitlab.example.com/platform/mrsentry.git@v0.1.1` |
-| pipx, from git | `pipx install git+https://gitlab.example.com/platform/mrsentry.git@v0.1.1` |
-| Installer without a clone | `curl -fsSL https://mrsentry.devops-monk.com/install.sh \| MRSENTRY_REPO=<git url> MRSENTRY_VERSION=v0.1.1 sh` |
+| uv, from git | `uv tool install git+https://gitlab.example.com/platform/mrsentry.git@v0.1.2` |
+| pipx, from git | `pipx install git+https://gitlab.example.com/platform/mrsentry.git@v0.1.2` |
+| Installer without a clone | `curl -fsSL https://mrsentry.devops-monk.com/install.sh \| MRSENTRY_REPO=<git url> MRSENTRY_VERSION=v0.1.2 sh` |
 | Docker (review + scan) | `docker build -f docker/Dockerfile --target slim -t mrsentry:slim .` |
 | Docker (everything: JDK17, Maven, Gradle, Node 20 + pnpm/yarn, Poetry, uv, Trivy) | `docker build -f docker/Dockerfile --target full -t mrsentry:full .` |
 
@@ -109,8 +109,8 @@ Each one has a diagram, the pipeline code, the command and its settings on the [
 | `MRSENTRY_BINARY_HEADER` | — | Header for a private download, e.g. `PRIVATE-TOKEN: …`. Never printed. |
 | `MRSENTRY_LIB_DIR` | `/opt/mrsentry` (root) or `~/.local/share/mrsentry` | Where the bundle is unpacked. |
 | `MRSENTRY_REPO` | — | Git repository to install from when not run from a clone (https, or `ssh://` for private repos). |
-| `MRSENTRY_VERSION` | default branch | Tag or branch of `MRSENTRY_REPO`, e.g. `v0.1.1`. |
-| `MRSENTRY_SOURCE` | the clone, or `MRSENTRY_REPO` | Anything uv can install instead: a source directory, a wheel URL/path, or `mrsentry==0.1.1` with an internal index. |
+| `MRSENTRY_VERSION` | default branch | Tag or branch of `MRSENTRY_REPO`, e.g. `v0.1.2`. |
+| `MRSENTRY_SOURCE` | the clone, or `MRSENTRY_REPO` | Anything uv can install instead: a source directory, a wheel URL/path, or `mrsentry==0.1.2` with an internal index. |
 | `MRSENTRY_INDEX_URL` | — | Extra index: internal PyPI, Nexus, Artifactory or the GitLab PyPI registry. |
 | `MRSENTRY_SHA256` | — | Expected checksum of a wheel source, verified before install. |
 | `MRSENTRY_EXTRAS` | — | E.g. `treesitter` for AST-accurate context extraction. |
@@ -154,7 +154,7 @@ Scheduled pipeline ─▶ mrsentry run scheduled   (no review)
 ```yaml
 include:
   - project: platform/mrsentry
-    ref: v0.1.1                          # a release tag
+    ref: v0.1.2                          # a release tag
     file: templates/ci/mrsentry.gitlab-ci.yml
 
 variables:
