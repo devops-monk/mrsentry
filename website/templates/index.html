@@ -4,21 +4,64 @@
 {% block body %}
 <main>
 <section class="hero">
-  <p class="eyebrow">AI code review for GitLab · <span class="new">vulnerability auto-fix for AWS ECR</span></p>
+  <p class="eyebrow">Review <span class="dot">·</span> Secure <span class="dot">·</span> <span class="new">Fix</span></p>
   <h1>The AI reviewer that <span class="grad-text">reads the whole repo.</span></h1>
-  <p class="lede">Inline comments on the exact line, from a model that checked other files first. Container CVEs traced to the dependency that brings them in, then fixed.</p>
+  <p class="lede">mrsentry reviews every GitLab merge request against your full codebase, traces each container CVE to the dependency that ships it, and opens the verified fix for you.</p>
   <div class="hero-ctas">
     <a class="btn btn-primary" href="docs/index.html">Get started</a>
-    <a class="btn btn-ghost" href="docs/how-it-works.html">See how it works</a>
+    <a class="btn btn-ghost" href="#offering">What you get</a>
   </div>
-  <p class="hero-meta">Self-managed GitLab · Amazon ECR · Bedrock, Azure OpenAI, Anthropic, OpenAI, LiteLLM, local models</p>
+  <p class="hero-meta">Runs in your GitLab CI · No servers, no database · Your choice of LLM</p>
   <div class="hero-shot reveal">
     <div class="window"><img src="static/img/mr-inline.png" width="1280" height="900" alt="A mrsentry inline comment on a GitLab merge request diff, flagging an SQL injection with a one-click suggested fix"></div>
   </div>
 </section>
 
-<section class="band" style="padding-top:40px">
+<section class="band" id="offering" style="padding-top:80px">
   <div class="wrap">
+    <div class="section-head reveal">
+      <span class="kicker">What you get</span>
+      <h2>Three jobs. One tool.<br>One line in your pipeline.</h2>
+      <p>Turn on only what you need. Each part works alone, and they work best together.</p>
+    </div>
+    <div class="pillars">
+      <article class="pillar reveal">
+        <div class="icon i-purple">✓</div>
+        <span class="pillar-tag">Review</span>
+        <h3>A senior engineer's first pass on every merge request.</h3>
+        <p>Inline comments on the exact line, about bugs, security, performance and missing tests. Every claim is checked against your code before it's posted.</p>
+        <ul class="pillar-out">
+          <li>Fewer review rounds</li>
+          <li>No noise or duplicate comments</li>
+          <li>Follows your team's rules and tickets</li>
+        </ul>
+        <p class="pillar-on">Turn on: <code>include:</code> the CI template</p>
+      </article>
+      <article class="pillar reveal">
+        <div class="icon i-orange">◎</div>
+        <span class="pillar-tag">Secure</span>
+        <h3>Know which line of your code ships each CVE.</h3>
+        <p>Reads High and Critical findings for your Amazon ECR image, checks how fresh they are, and follows each one back to the manifest you own.</p>
+        <ul class="pillar-out">
+          <li>CVEs shown inside the merge request</li>
+          <li>Direct or five levels deep</li>
+          <li>Release gates you can trust</li>
+        </ul>
+        <p class="pillar-on">Turn on: <code>MRSENTRY_ECR_IMAGE</code></p>
+      </article>
+      <article class="pillar reveal">
+        <div class="icon i-teal">⚙︎</div>
+        <span class="pillar-tag">Fix</span>
+        <h3>Verified dependency fixes, delivered as merge requests.</h3>
+        <p>Picks the smallest safe upgrade, regenerates lockfiles, runs your build, and repairs code the upgrade breaks. It then pushes into the MR, or opens a fix MR every night.</p>
+        <ul class="pillar-out">
+          <li>Hours of upgrade work saved</li>
+          <li>Proven by your own build</li>
+          <li>Never force-pushes your branches</li>
+        </ul>
+        <p class="pillar-on">Turn on: a pipeline schedule</p>
+      </article>
+    </div>
     <div class="stats reveal">
       <div class="stat"><b class="grad-text">0</b><span>duplicate comments on re-runs</span></div>
       <div class="stat"><b class="grad-text">8</b><span>package managers it can fix</span></div>
@@ -28,11 +71,97 @@
   </div>
 </section>
 
-<section class="band" id="map" style="padding-top:60px">
+<section class="band alt" id="benefits">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="kicker">Who it's for</span>
+      <h2>Built for everyone who<br>touches a merge request.</h2>
+      <p>Each team gets something different from the same pipeline job.</p>
+    </div>
+    <div class="roles">
+      <article class="role reveal">
+        <h3><span class="role-ico i-purple">⌨</span>Developers</h3>
+        <ul class="checks">
+          <li><b>Feedback in minutes,</b> not after a day in the review queue.</li>
+          <li><b>Review before you push</b> with <code>mrsentry review --local</code>.</li>
+          <li><b>Talk back.</b> Reply "this is intended" and it concedes when you're right.</li>
+        </ul>
+      </article>
+      <article class="role reveal">
+        <h3><span class="role-ico i-blue">◉</span>Reviewers &amp; tech leads</h3>
+        <ul class="checks">
+          <li><b>A reviewer guide</b> that says where to look first in big MRs.</li>
+          <li><b>Checked against the ticket,</b> from GitLab issues or Jira.</li>
+          <li><b>Your threads are followed up.</b> Unaddressed ones are flagged before merge.</li>
+        </ul>
+      </article>
+      <article class="role reveal">
+        <h3><span class="role-ico i-orange">⚿</span>Security teams</h3>
+        <ul class="checks">
+          <li><b>Committed secrets caught</b> on the line, without an LLM.</li>
+          <li><b>CVEs mapped to owners:</b> the manifest and the dependency path.</li>
+          <li><b>Gates and alerts</b> for Critical findings, in Slack or Teams.</li>
+        </ul>
+      </article>
+      <article class="role reveal">
+        <h3><span class="role-ico i-gray">◇</span>Platform teams</h3>
+        <ul class="checks">
+          <li><b>Nothing to host.</b> A CI job, a binary, no database.</li>
+          <li><b>Any LLM,</b> with a cost cap per run and keys in env vars only.</li>
+          <li><b>Safe with write access:</b> sandboxed, audited, no force pushes.</li>
+        </ul>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="where">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="kicker">Where it runs</span>
+      <h2>From your laptop<br>to production.</h2>
+      <p>The same tool at every step where code changes hands.</p>
+    </div>
+    <ol class="lifecycle reveal">
+      <li>
+        <span class="lc-num">1</span>
+        <h3>On your laptop</h3>
+        <p>Review your branch and block a push on serious findings.</p>
+        <a class="link-arrow" href="docs/use-cases.html#local">Local review</a>
+      </li>
+      <li>
+        <span class="lc-num">2</span>
+        <h3>In every MR</h3>
+        <p>Inline review, overview note, labels and the image's CVEs.</p>
+        <a class="link-arrow" href="docs/use-cases.html#review">MR review</a>
+      </li>
+      <li>
+        <span class="lc-num">3</span>
+        <h3>Before merge</h3>
+        <p>Fail the pipeline on High findings or unaddressed threads.</p>
+        <a class="link-arrow" href="docs/use-cases.html#gate">Merge gate</a>
+      </li>
+      <li>
+        <span class="lc-num">4</span>
+        <h3>At release</h3>
+        <p>Gate the deploy on Critical CVEs, with fresh scan data.</p>
+        <a class="link-arrow" href="docs/use-cases.html#cve-report">Release gate</a>
+      </li>
+      <li>
+        <span class="lc-num">5</span>
+        <h3>Every night</h3>
+        <p>New CVE in a quiet service? A verified fix MR is waiting.</p>
+        <a class="link-arrow" href="docs/use-cases.html#nightly">Nightly fix</a>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section class="band alt" id="map" style="padding-top:90px">
   <div class="wrap">
     <div class="section-head reveal">
       <span class="kicker">Everything it does</span>
-      <h2>One map.<br>From your laptop to the nightly fix.</h2>
+      <h2>Every feature.<br>One map.</h2>
       <p>Every feature, where it runs, and the one setting that controls it. Click any feature for its details.</p>
     </div>
     <div class="reveal">{{ feature_map(lanes, root) }}</div>
@@ -43,7 +172,7 @@
   </div>
 </section>
 
-<section class="band alt" id="features">
+<section class="band" id="features">
   <div class="wrap">
     <div class="section-head reveal">
       <span class="kicker">Features</span>
@@ -127,7 +256,7 @@
   </div>
 </section>
 
-<section class="band">
+<section class="band alt">
   <div class="wrap split">
     <div class="reveal">
       <span class="kicker">The overview</span>
@@ -226,7 +355,7 @@
     <div class="split">
       <pre class="code-card reveal"><span class="k">include:</span>
   - <span class="k">project:</span> <span class="s">platform/mrsentry</span>
-    <span class="k">ref:</span> <span class="s">main</span>
+    <span class="k">ref:</span> <span class="s">v{{ version }}</span>
     <span class="k">file:</span> <span class="s">templates/ci/mrsentry.gitlab-ci.yml</span>
 
 <span class="k">variables:</span>
@@ -252,6 +381,71 @@
       <a class="btn btn-ghost" href="docs/installation.html">Installation options</a>
     </div>
     <div class="window reveal"><img src="static/img/terminal.png" width="1100" height="700" alt="Terminal output of mrsentry doctor and mrsentry ecr status" loading="lazy"></div>
+  </div>
+</section>
+
+<section class="band" id="compare">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="kicker">Why it's different</span>
+      <h2>Not another<br>diff-only bot.</h2>
+      <p>Most AI reviewers send the diff to a model and post whatever comes back. mrsentry does the parts that make the result worth reading.</p>
+    </div>
+    <div class="compare reveal">
+      <table>
+        <thead>
+          <tr><th scope="col"></th><th scope="col">Typical AI reviewer</th><th scope="col" class="us">mrsentry</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">What the model sees</th><td>The diff</td><td class="us">The whole repo, checked with tools</td></tr>
+          <tr><th scope="row">Made-up issues</th><td>Posted</td><td class="us">Dropped: each quote must match the real line</td></tr>
+          <tr><th scope="row">Re-running the job</th><td>Duplicate comments</td><td class="us">Nothing reposted; fixed threads resolved</td></tr>
+          <tr><th scope="row">When it's wrong</th><td>Says it again next time</td><td class="us">Concedes in the thread, learns from 👎</td></tr>
+          <tr><th scope="row">Container CVEs</th><td>Not covered</td><td class="us">Mapped to the dependency, then fixed</td></tr>
+          <tr><th scope="row">Config in the MR</th><td>Trusted</td><td class="us">Can't change models, keys or commands</td></tr>
+          <tr><th scope="row">In the pipeline</th><td>Pass or fail</td><td class="us">Code Quality, SARIF, dotenv, typed exit codes</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="faq">
+  <div class="wrap narrow">
+    <div class="section-head reveal">
+      <span class="kicker">Questions</span>
+      <h2>Good to know.</h2>
+    </div>
+    <div class="faq reveal">
+      <details>
+        <summary>Does our code leave our network?</summary>
+        <p>Only to the LLM you configure. Use Amazon Bedrock or Azure OpenAI in your own cloud account, a LiteLLM proxy, or a self-hosted model (vLLM, Ollama) so nothing leaves at all. Secrets are redacted from everything sent to the model.</p>
+      </details>
+      <details>
+        <summary>What does it cost to run?</summary>
+        <p>mrsentry is free and MIT-licensed. You pay only for the LLM tokens. Every overview note shows the calls, tokens and cost of that run, <code>llm.max_cost_usd_per_run</code> sets a hard limit, and unchanged files are never reviewed twice.</p>
+      </details>
+      <details>
+        <summary>Will it block our merges?</summary>
+        <p>Not unless you ask it to. By default the job never fails a pipeline. To gate merges, set <code>MRSENTRY_OUTPUT__FAIL_ON: high</code>. An LLM outage or a moved MR head never blocks anyone.</p>
+      </details>
+      <details>
+        <summary>Which languages and package managers?</summary>
+        <p>Review works on any language, with bundled rules for Java, Python and TypeScript. Vulnerability fixes cover Maven, Gradle, npm, pnpm, yarn, Poetry, uv and pip.</p>
+      </details>
+      <details>
+        <summary>Do we need Amazon ECR?</summary>
+        <p>Only for the Secure and Fix parts. Code review works with any GitLab project, with or without containers.</p>
+      </details>
+      <details>
+        <summary>Can it push to our branches safely?</summary>
+        <p>It never force-pushes to your branches. Fix commits are fast-forward only and are checked against the MR head first. Protected branches and fork MRs get a fix MR or a patch comment instead. A built-in loop guard stops the bot from reacting to its own commits.</p>
+      </details>
+      <details>
+        <summary>Which GitLab versions?</summary>
+        <p>GitLab.com and self-managed GitLab. It's tested end to end against a real GitLab CE instance. On older versions without draft notes, it posts comments directly.</p>
+      </details>
+    </div>
   </div>
 </section>
 
