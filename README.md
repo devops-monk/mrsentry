@@ -216,7 +216,8 @@ llm:
 - **Quick override:** `--model azure/my-deployment`, or set `MRSENTRY_MODEL`.
 - **Azure with no config:** when `AZURE_OPENAI_API_ENDPOINT`, `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_API_DEPLOYMENT_NAME` are set and nothing else names a model, they become the default profile (`AZURE_OPENAI_API_VERSION` optional).
 - **Structured output:** uses forced tool calls, with a JSON fallback for models without tool support. Results are validated with pydantic and get one self-repair round-trip.
-- **Cost and tokens:** reported in every overview note.
+- **Prompt caching:** in the agent loops (review units, build repair), the system prompt, the review unit and the newest turn are marked cacheable, so each step re-reads the conversation from the provider's cache instead of paying full price for it. Automatic for Claude via `anthropic/`, `bedrock/` and `vertex_ai/`. Set `prompt_caching: on` on a profile behind a LiteLLM proxy, or `off` to disable. OpenAI and Azure OpenAI cache on their own.
+- **Cost and tokens:** reported in every overview note, including how many input tokens came from the prompt cache.
 
 ## ECR scanning modes & freshness
 
@@ -303,7 +304,7 @@ In CI, `CI_SERVER_URL`, `CI_PROJECT_ID` and `CI_MERGE_REQUEST_IID` are picked up
 | `gitlab.max_retries` | `MRSENTRY_GITLAB__MAX_RETRIES` | int | `4` | Retries on 429/5xx with exponential backoff. |
 | `gitlab.project` | `MRSENTRY_GITLAB__PROJECT` | str |  | Project id or path (group/name). Defaults to $CI_PROJECT_ID. |
 | `gitlab.mr_iid` | `MRSENTRY_GITLAB__MR_IID` | int | `0` | Merge request IID. Defaults to $CI_MERGE_REQUEST_IID. |
-| `llm.profiles` | `MRSENTRY_LLM__PROFILES` | dict | `{"default": {"model": "anthropic/claude-sonnet-4-5", "api_base": "", "api_key_env": "", "api_version": "", "aws_region": "", "temperature": 0.1, "max_tokens": 8192, "timeout_s": 180.0, "extra": {}}}` | Named model profiles. |
+| `llm.profiles` | `MRSENTRY_LLM__PROFILES` | dict | `{"default": {"model": "anthropic/claude-sonnet-4-5", "api_base": "", "api_key_env": "", "api_version": "", "aws_region": "", "temperature": 0.1, "max_tokens": 8192, "timeout_s": 180.0, "extra": {}, "prompt_caching": "auto"}}` | Named model profiles. |
 | `llm.roles.review` | `MRSENTRY_LLM__ROLES__REVIEW` | str | `"default"` | Profile used for the main review pass. |
 | `llm.roles.summarize` | `MRSENTRY_LLM__ROLES__SUMMARIZE` | str | `"default"` | Profile used for the critic pass, the reviewer guide and MR description, replies in mrsentry threads, and reviewer-thread checks. |
 | `llm.roles.fix_repair` | `MRSENTRY_LLM__ROLES__FIX_REPAIR` | str | `"default"` | Profile used for repairing builds broken by dependency bumps. |

@@ -91,8 +91,10 @@ def test_review_posts_inline_and_overview(setup):
     env = next(p for p in res.artifacts if p.name == "mrsentry.env").read_text()
     assert "MRSENTRY_REVIEW_MAX_SEVERITY=critical" in env
     # tool call reached the sandbox and was answered
-    assert any(m.get("role") == "tool" and "app.py" in m["content"]
-               for m in holder["script"].calls[1]["messages"])
+    tool_msgs = [m for m in holder["script"].calls[1]["messages"] if m.get("role") == "tool"]
+    assert any("app.py" in json.dumps(m["content"]) for m in tool_msgs)
+    # default model is Claude: the agent's newest turn carries a prompt-cache breakpoint
+    assert tool_msgs[-1]["content"][-1]["cache_control"] == {"type": "ephemeral"}
 
 
 def test_rerun_is_idempotent_and_resolves_fixed(setup):

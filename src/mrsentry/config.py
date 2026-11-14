@@ -88,6 +88,11 @@ class LLMProfile(_Model):
     max_tokens: int = Field(8192, description="Max output tokens per call.")
     timeout_s: float = Field(180.0, description="Per-request timeout.")
     extra: dict[str, Any] = Field(default_factory=dict, description="Extra kwargs passed to litellm.completion.")
+    prompt_caching: Literal["auto", "on", "off"] = Field(
+        "auto", description="Mark the repeated prefix of AI tool-use sessions (system prompt, review unit, latest "
+        "turn) as cacheable. auto: on for Claude via anthropic/, bedrock/ or vertex_ai/. on: always (e.g. a "
+        "litellm_proxy in front of Claude). OpenAI and Azure OpenAI cache automatically; their cache hits are "
+        "reported either way.")
 
 
 class LLMRoles(_Model):

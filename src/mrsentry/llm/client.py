@@ -38,22 +38,30 @@ class Usage:
     input_tokens: int = 0
     output_tokens: int = 0
     cost_usd: float = 0.0
+    cache_read_tokens: int = 0     # input tokens served from the provider's prompt cache
+    cache_write_tokens: int = 0    # input tokens written to it (Anthropic/Bedrock bill these at a premium)
     by_model: dict[str, dict[str, float]] = field(default_factory=dict)
 
-    def add(self, model: str, inp: int, out: int, cost: float) -> None:
+    def add(self, model: str, inp: int, out: int, cost: float, cache_read: int = 0, cache_write: int = 0) -> None:
         self.calls += 1
         self.input_tokens += inp
         self.output_tokens += out
         self.cost_usd += cost
-        m = self.by_model.setdefault(model, {"calls": 0, "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0})
+        self.cache_read_tokens += cache_read
+        self.cache_write_tokens += cache_write
+        m = self.by_model.setdefault(model, {"calls": 0, "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0,
+                                             "cache_read_tokens": 0, "cache_write_tokens": 0})
         m["calls"] += 1
         m["input_tokens"] += inp
         m["output_tokens"] += out
         m["cost_usd"] += cost
+        m["cache_read_tokens"] += cache_read
+        m["cache_write_tokens"] += cache_write
 
     def as_dict(self) -> dict:
         return {"calls": self.calls, "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
-                "cost_usd": round(self.cost_usd, 4), "by_model": self.by_model}
+                "cost_usd": round(self.cost_usd, 4), "cache_read_tokens": self.cache_read_tokens,
+                "cache_write_tokens": self.cache_write_tokens, "by_model": self.by_model}
 
 
 class BudgetExceeded(LLMError):
@@ -86,6 +94,68 @@ def profile_kwargs(p: LLMProfile) -> dict[str, Any]:
     return kw
 
 
+# ---- prompt caching ------------------------------------------------------------------------------------------
+# Anthropic (direct, Bedrock, Vertex) caches only prefixes that end at an explicit `cache_control` breakpoint, at
+# most 4 per request. OpenAI/Azure cache long prefixes automatically and need nothing here.
+CACHE_PROVIDERS = ("anthropic/", "bedrock/", "vertex_ai/")
+_EPHEMERAL = {"type": "ephemeral"}
+
+
+def caches_prompts(p: LLMProfile) -> bool:
+    """Whether to add cache breakpoints for this profile."""
+    if p.prompt_caching != "auto":
+        return p.prompt_caching == "on"
+    model = p.model.lower()
+    return model.startswith(CACHE_PROVIDERS) and "claude" in model
+
+
+def _mark(msg: dict) -> dict:
+    """Copy of `msg` whose last content block carries a cache breakpoint."""
+    content = msg.get("content")
+    if isinstance(content, str):
+        if not content:
+            return msg
+        blocks: list[Any] = [{"type": "text", "text": content}]
+    elif isinstance(content, list) and content and isinstance(content[-1], dict):
+        blocks = [dict(b) if isinstance(b, dict) else b for b in content]
+    else:
+        return msg
+    blocks[-1] = {**blocks[-1], "cache_control": _EPHEMERAL}
+    return {**msg, "content": blocks}
+
+
+def with_cache_breakpoints(messages: list[dict]) -> list[dict]:
+    """Mark the stable prefix of an agent session as cacheable, without touching `messages`.
+
+    Breakpoints: the system prompt, the first user message (the review unit: diffs, context, guidelines) and the
+    newest message. Each step of the agent loop re-sends the whole conversation, so the next step reads everything
+    up to the previous newest message from the cache instead of paying for it again. Three breakpoints stay
+    under Anthropic's limit of four; they are rebuilt per call, so markers never accumulate in the history.
+    """
+    if not messages:
+        return messages
+    marks: set[int] = set()
+    first_system = next((i for i, m in enumerate(messages) if m.get("role") == "system"), None)
+    first_user = next((i for i, m in enumerate(messages) if m.get("role") == "user"), None)
+    for i in (first_system, first_user, len(messages) - 1):
+        if i is not None and messages[i].get("role") in ("system", "user", "tool"):
+            marks.add(i)
+    return [_mark(m) if i in marks else m for i, m in enumerate(messages)]
+
+
+def _cache_tokens(usage: Any) -> tuple[int, int]:
+    """(read, written) prompt-cache tokens from a LiteLLM usage object, across providers."""
+    def val(obj: Any, key: str) -> int:
+        v = obj.get(key) if isinstance(obj, dict) else getattr(obj, key, None)
+        return v if isinstance(v, int) else 0
+
+    details = (usage.get("prompt_tokens_details") if isinstance(usage, dict)
+               else getattr(usage, "prompt_tokens_details", None)) or {}
+    read = val(usage, "cache_read_input_tokens") or val(details, "cached_tokens")
+    write = val(usage, "cache_creation_input_tokens") or val(details, "cache_creation_tokens")
+    return read, write
+
+
 class LLM:
     def __init__(self, cfg: LLMConfig, transcript_dir: Path | None = None,
                  completion_fn: Callable[..., Any] | None = None, audit_dir: Path | None = None):
@@ -116,14 +186,18 @@ class LLM:
         if self.usage.input_tokens >= self.cfg.input_token_budget:
             raise BudgetExceeded(f"LLM input-token budget reached ({self.usage.input_tokens})")
 
-    def complete(self, role: str, messages: list[dict], **kw: Any) -> Any:
-        """Call the model for `role`, trying fallback profiles in order."""
+    def complete(self, role: str, messages: list[dict], *, cache: bool = False, **kw: Any) -> Any:
+        """Call the model for `role`, trying fallback profiles in order.
+
+        `cache=True` marks the prompt prefix as cacheable on providers that need explicit breakpoints; use it for
+        calls whose prefix is about to be re-sent (agent loops)."""
         self._check_budget()
         chain = [self.profile_for(role), *[f for f in self.cfg.fallbacks if f != self.profile_for(role)]]
         last: Exception | None = None
         for name in chain:
             prof = self._profile(name)
-            args = {**profile_kwargs(prof), "messages": messages, **kw}
+            msgs = with_cache_breakpoints(messages) if cache and caches_prompts(prof) else messages
+            args = {**profile_kwargs(prof), "messages": msgs, **kw}
             for attempt in range(self.cfg.max_retries + 1):
                 try:
                     fn = self._completion or _litellm().completion
@@ -153,14 +227,15 @@ class LLM:
             return getattr(usage, k, None) or (usage.get(k) if isinstance(usage, dict) else 0) or 0
 
         inp, out = int(get("prompt_tokens")), int(get("completion_tokens"))
+        read, write = _cache_tokens(usage)
         cost = 0.0
         if self._completion is None:
-            try:
+            try:  # LiteLLM prices cache reads and writes at the provider's cache rates
                 cost = float(_litellm().completion_cost(completion_response=resp) or 0.0)
             except Exception:
                 cost = 0.0
         with self._lock:
-            self.usage.add(model, inp, out, cost)
+            self.usage.add(model, inp, out, cost, read, write)
 
     def _transcript(self, role: str, model: str, args: dict, resp: Any) -> None:
         if not self.transcript_dir:
@@ -219,12 +294,16 @@ class LLM:
                                                    "parameters": _clean_schema(schema.model_json_schema())}}
         msgs = list(messages)
         tool_specs = ([*tools.schemas(), submit] if tools else [submit])
+        # Only agent sessions re-send their prefix; caching a one-shot call would just pay the cache-write premium.
+        cache = bool(tools) and max_steps > 1
         repair_left = 1
         for step in range(max(1, max_steps)):
             final = step == max_steps - 1 or not tools
             choice: Any = {"type": "function", "function": {"name": tool_name}} if final else "auto"
             try:
-                resp = self.complete(role, msgs, tools=tool_specs if not final else [submit], tool_choice=choice)
+                # A forced final step changes tools/tool_choice, which invalidates the cached prefix: don't write one.
+                resp = self.complete(role, msgs, cache=cache and not final, tools=tool_specs if not final else [submit],
+                                     tool_choice=choice)
             except LLMError as e:
                 if "tool" in str(e).lower():
                     return self._json_fallback(role, msgs, schema)

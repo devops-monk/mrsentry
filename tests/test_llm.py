@@ -162,3 +162,77 @@ def test_no_audit_without_dir(tmp_path):
                         response(calls=[tool_call("submit", {"answer": 2}, id="c2")])])
     assert LLM(cfg(), completion_fn=fake).structured("review", [], Out, tools=tools, max_steps=3).answer == 2
     assert not list(tmp_path.rglob("tool-audit"))
+
+
+# ---- prompt caching ------------------------------------------------------------------------------------------
+from types import SimpleNamespace  # noqa: E402
+
+from mrsentry.llm.client import caches_prompts, with_cache_breakpoints  # noqa: E402
+
+
+def _marked(msgs):
+    return [i for i, m in enumerate(msgs)
+            if isinstance(m.get("content"), list) and "cache_control" in m["content"][-1]]
+
+
+def test_caches_prompts_auto_detects_claude_providers():
+    assert caches_prompts(LLMProfile(model="anthropic/claude-sonnet-4-5"))
+    assert caches_prompts(LLMProfile(model="bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0"))
+    assert caches_prompts(LLMProfile(model="vertex_ai/claude-sonnet-4-5"))
+    assert not caches_prompts(LLMProfile(model="azure/gpt-4o"))           # caches automatically
+    assert not caches_prompts(LLMProfile(model="litellm_proxy/claude"))   # unknown backend: opt in with "on"
+    assert caches_prompts(LLMProfile(model="litellm_proxy/claude", prompt_caching="on"))
+    assert not caches_prompts(LLMProfile(model="anthropic/claude-sonnet-4-5", prompt_caching="off"))
+
+
+def test_breakpoints_on_system_unit_and_newest_without_mutating():
+    history = [{"role": "system", "content": "rules"}, {"role": "user", "content": "unit"},
+               {"role": "assistant", "content": "", "tool_calls": []},
+               {"role": "tool", "tool_call_id": "c1", "content": "a"},
+               {"role": "tool", "tool_call_id": "c2", "content": "b"}]
+    out = with_cache_breakpoints(history)
+    assert _marked(out) == [0, 1, 4]
+    assert out[4]["content"] == [{"type": "text", "text": "b", "cache_control": {"type": "ephemeral"}}]
+    assert all(isinstance(m["content"], str) for m in history)   # the agent's history is untouched
+    # never more than Anthropic's 4 breakpoints, however long the session gets
+    long = history + [{"role": "tool", "tool_call_id": f"x{i}", "content": "r"} for i in range(30)]
+    assert len(_marked(with_cache_breakpoints(long))) == 3
+
+
+def _claude_cfg():
+    return LLMConfig(profiles={"default": LLMProfile(model="anthropic/claude-sonnet-4-5")}, max_retries=0)
+
+
+def test_agent_sessions_send_breakpoints_one_shot_calls_do_not():
+    fake = ScriptedLLM([response(calls=[tool_call("grep", {"pattern": "x"})]),
+                        response(calls=[tool_call("submit", {"answer": 1}, id="c2")]),
+                        response(calls=[tool_call("submit", {"answer": 2})])])
+    llm = LLM(_claude_cfg(), completion_fn=fake)
+    msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "q"}]
+    llm.structured("review", msgs, Out, tools=FakeTools(), max_steps=3)
+    assert _marked(fake.calls[0]["messages"]) == [0, 1]
+    assert _marked(fake.calls[1]["messages"]) == [0, 1, 3]          # newest = the grep result
+    llm.structured("summarize", msgs, Out)                          # critic-style single call
+    assert _marked(fake.calls[2]["messages"]) == []
+
+
+def test_non_claude_models_get_plain_messages():
+    fake = ScriptedLLM([response(calls=[tool_call("submit", {"answer": 1})])])
+    LLM(cfg(), completion_fn=fake).structured("review", [{"role": "user", "content": "q"}], Out,
+                                              tools=FakeTools(), max_steps=3)
+    assert fake.calls[0]["messages"][0] == {"role": "user", "content": "q"}   # plain string, no cache_control
+
+
+def test_cache_tokens_are_counted():
+    usage = SimpleNamespace(prompt_tokens=5000, completion_tokens=10, cache_read_input_tokens=4000,
+                            cache_creation_input_tokens=600)
+    openai_usage = {"prompt_tokens": 3000, "completion_tokens": 5,
+                    "prompt_tokens_details": {"cached_tokens": 2048}}
+    fake = ScriptedLLM([SimpleNamespace(choices=response(content='{"answer": 1}').choices, usage=usage),
+                        SimpleNamespace(choices=response(content='{"answer": 1}').choices, usage=openai_usage)])
+    llm = LLM(cfg(), completion_fn=fake)
+    llm.text("review", [{"role": "user", "content": "q"}])
+    llm.text("review", [{"role": "user", "content": "q"}])
+    d = llm.usage.as_dict()
+    assert (d["cache_read_tokens"], d["cache_write_tokens"]) == (6048, 600)
+    assert d["by_model"]["openai/x"]["cache_read_tokens"] == 6048

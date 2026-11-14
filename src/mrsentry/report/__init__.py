@@ -103,6 +103,9 @@ def render_overview(*, review: ReviewResult | None, publish: PublishReport | Non
         meta.append("model(s): " + ", ".join(sorted(set(models))))
     if usage:
         meta.append(f"tokens in/out: {usage.get('input_tokens', 0):,}/{usage.get('output_tokens', 0):,}")
+        if usage.get("cache_read_tokens"):
+            share = usage["cache_read_tokens"] / max(1, usage.get("input_tokens", 0))
+            meta.append(f"prompt cache: {usage['cache_read_tokens']:,} tokens read ({share:.0%} of input)")
         if usage.get("cost_usd"):
             meta.append(f"est. cost: ${usage['cost_usd']:.3f}")
     meta.append(f"mrsentry {__version__}")
