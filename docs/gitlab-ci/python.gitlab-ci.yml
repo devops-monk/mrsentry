@@ -4,7 +4,8 @@ include:
   - local: /docs/gitlab-ci/mrsentry-base.gitlab-ci.yml
 
 variables:
-  MRSENTRY_FIX_IMAGE: $GITLABCI_IMAGE_LATEST_PYTHON3_13
+  # Use the Python version your project builds with.
+  MRSENTRY_FIX_IMAGE: python:3.13
   # The generated MR-fix child pipeline loads this same file, so it gets the setup below.
   MRSENTRY_CHILD_INCLUDE: '{"project": "$MRSENTRY_CI_PROJECT", "ref": "$MRSENTRY_CI_REF", "file": "/docs/gitlab-ci/python.gitlab-ci.yml"}'
   MRSENTRY_REVIEW__EXTRA_INSTRUCTIONS: |
@@ -17,7 +18,7 @@ variables:
 .mrsentry_lang_setup:
   script:
     - |
-      # pip already points at CodeArtifact (base job). Add the lockfile tool this repo uses.
+      # pip already points at CodeArtifact if configured (base job). Add the lockfile tool this repo uses.
       if [ -f poetry.lock ]; then /tmp/mrsentry/bin/python -m pip install --quiet poetry; fi
       if [ -f uv.lock ] && ! command -v uv >/dev/null; then /tmp/mrsentry/bin/python -m pip install --quiet uv; fi
       export UV_INDEX_URL="${UV_INDEX_URL:-$(python3 -m pip config get global.index-url 2>/dev/null || true)}"

@@ -4,8 +4,9 @@ include:
   - local: /docs/gitlab-ci/mrsentry-base.gitlab-ci.yml
 
 variables:
-  # Fix jobs need the JDK and your build tool to regenerate dependencies and run the build.
-  MRSENTRY_FIX_IMAGE: $GITLABCI_IMAGE_LATEST_JAVA21
+  # Fix jobs need the JDK, your build tool and python3 (to run mrsentry). The mrsentry `full` image has JDK 17,
+  # Maven and Gradle; for another JDK use your own build image with python3 installed.
+  MRSENTRY_FIX_IMAGE: registry.example.com/platform/mrsentry:full
   # The generated MR-fix child pipeline loads this same file, so it gets the setup below.
   MRSENTRY_CHILD_INCLUDE: '{"project": "$MRSENTRY_CI_PROJECT", "ref": "$MRSENTRY_CI_REF", "file": "/docs/gitlab-ci/java.gitlab-ci.yml"}'
   MRSENTRY_REVIEW__EXTRA_INSTRUCTIONS: |
@@ -19,11 +20,11 @@ variables:
 .mrsentry_lang_setup:
   script:
     - |
-      # CodeArtifact for Gradle and Maven, as in the platform's .java_base. The token goes in user-level config,
-      # never in a file in the repo, so a fix commit can't pick it up.
-      if aws configure list-profiles 2>/dev/null | grep -qx codeartifact; then
-        CODEARTIFACT_AUTH_TOKEN=$(aws codeartifact get-authorization-token --domain tvg --domain-owner 289066362524 \
-          --query authorizationToken --output text --profile codeartifact --region "$AWS_REGION")
+      # Optional: CodeArtifact for Gradle and Maven. The token goes in user-level config, never in a file in the
+      # repo, so a fix commit can't pick it up.
+      if [ -n "$CODEARTIFACT_DOMAIN" ] && command -v aws >/dev/null; then
+        CODEARTIFACT_AUTH_TOKEN=$(aws codeartifact get-authorization-token --domain "$CODEARTIFACT_DOMAIN" \
+          --domain-owner "$CODEARTIFACT_DOMAIN_OWNER" --query authorizationToken --output text --region "$AWS_REGION")
         export CODEARTIFACT_AUTH_TOKEN
         mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}"
         echo "repoPassword=$CODEARTIFACT_AUTH_TOKEN" >> "${GRADLE_USER_HOME:-$HOME/.gradle}/gradle.properties"

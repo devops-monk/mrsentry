@@ -4,8 +4,9 @@ include:
   - local: /docs/gitlab-ci/mrsentry-base.gitlab-ci.yml
 
 variables:
-  # Node plus Python (mrsentry itself runs on Python).
-  MRSENTRY_FIX_IMAGE: $GITLABCI_IMAGE_LATEST_NODEJS24_PYTHON
+  # Fix jobs need Node, your package manager and python3 with venv or pip (to run mrsentry). The mrsentry `full`
+  # image has Node 20, pnpm and yarn; for another Node version use your own build image with python3 installed.
+  MRSENTRY_FIX_IMAGE: registry.example.com/platform/mrsentry:full
   # The generated MR-fix child pipeline loads this same file, so it gets the setup below.
   MRSENTRY_CHILD_INCLUDE: '{"project": "$MRSENTRY_CI_PROJECT", "ref": "$MRSENTRY_CI_REF", "file": "/docs/gitlab-ci/nodejs.gitlab-ci.yml"}'
   MRSENTRY_REVIEW__EXTRA_INSTRUCTIONS: |
@@ -18,10 +19,10 @@ variables:
 .mrsentry_lang_setup:
   script:
     - |
-      # npm from CodeArtifact, as in the platform's .nodejs_base (writes ~/.npmrc, outside the repo).
-      if aws configure list-profiles 2>/dev/null | grep -qx codeartifact; then
-        AWS_PROFILE=codeartifact aws codeartifact login --tool npm --domain tvg --domain-owner 289066362524 \
-          --repository tvg-repository --region "$AWS_REGION"
+      # Optional: npm from CodeArtifact (writes ~/.npmrc, outside the repo).
+      if [ -n "$CODEARTIFACT_DOMAIN" ] && [ -n "$CODEARTIFACT_NPM_REPO" ] && command -v aws >/dev/null; then
+        aws codeartifact login --tool npm --domain "$CODEARTIFACT_DOMAIN" --domain-owner "$CODEARTIFACT_DOMAIN_OWNER" \
+          --repository "$CODEARTIFACT_NPM_REPO" --region "$AWS_REGION"
       fi
       if [ -f pnpm-lock.yaml ] || [ -f yarn.lock ]; then corepack enable || true; fi
       node --version

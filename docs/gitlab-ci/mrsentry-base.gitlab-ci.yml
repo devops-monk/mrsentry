@@ -2,28 +2,24 @@
 # mrsentry: shared jobs for the java / python / nodejs variants in this folder.
 # Don't include this file directly: include the variant for your language (see README.md).
 #
-# Built on the platform library (pe/public/gitlab-ci-pipelines):
-#   - OIDC id_token + AWS profiles via .pe__common__aws_profile_setup (/common/_aws_profiles.yml)
-#   - role map from your tribe defaults (AWS_PROFILES_UNPROTECTED / AWS_PROFILES_PROTECTED)
-#   - pip / npm / gradle through CodeArtifact, the same way as the platform's language bases
+# An example of wiring mrsentry into a company CI library:
+#   - AWS through GitLab OIDC (MRSENTRY_AWS_ROLE_ARN), used for ECR and, if you choose, Bedrock
+#   - optional AWS CodeArtifact login for pip / npm / Gradle / Maven (set the CODEARTIFACT_* variables)
+#   - mrsentry installed from your mirror of this repository with the job token
+# Copy this folder into your own CI library and adapt the setup jobs to your platform.
 ####################################################################################################
 
-include:
-  - project: 'pe/public/gitlab-ci-pipelines'
-    ref: v5.4.1
-    file: '/common/_aws_profiles.yml'
-
 variables:
-  # Where this file and mrsentry itself come from: the company mirror of github.com/devops-monk/mrsentry.
+  # Where this file and mrsentry itself come from: your GitLab mirror of the mrsentry repository.
   # Keep MRSENTRY_CI_REF equal to the `ref:` you include.
-  MRSENTRY_CI_PROJECT: ai-pioneers/aip-tech-experience/mrsentry
-  MRSENTRY_CI_REF: v0.1.0
-  MRSENTRY_SOURCE_REPO: "https://git.tech.theverygroup.com/ai-pioneers/aip-tech-experience/mrsentry.git"
+  MRSENTRY_CI_PROJECT: platform/mrsentry
+  MRSENTRY_CI_REF: v0.1.2
+  MRSENTRY_SOURCE_REPO: "https://gitlab.example.com/platform/mrsentry.git"
 
-  # Review job image (review needs Python only). The fix image is set by each variant.
-  MRSENTRY_JOB_IMAGE: $GITLABCI_IMAGE_LATEST_PYTHON3_13
+  # Review job image: review needs Python 3 and git only. The fix image is set by each variant.
+  MRSENTRY_JOB_IMAGE: python:3.13
 
-  # GitLab token for comments and fix pushes: your project access token (api + write_repository, Developer).
+  # GitLab token for comments and fix pushes: a project/group access token (api + write_repository, Developer).
   MRSENTRY_GITLAB__TOKEN_ENV: GITLAB_PROJECT_TOKEN
 
   # LLM: nothing to set when AZURE_OPENAI_API_ENDPOINT, AZURE_OPENAI_API_KEY and
@@ -34,40 +30,64 @@ variables:
   MRSENTRY_REVIEW__MIN_SEVERITY: "medium"       # critical | high | medium | low | info
   MRSENTRY_REVIEW__MAX_INLINE_COMMENTS: "15"
 
+  # AWS through GitLab OIDC: an IAM role trusting your GitLab, with ECR read (and bedrock:InvokeModel if used).
+  MRSENTRY_AWS_ROLE_ARN: ""                     # e.g. arn:aws:iam::123456789012:role/mrsentry
+  AWS_REGION: eu-west-1
+
+  # Optional: AWS CodeArtifact for pip / npm / Gradle / Maven. Empty = use the public registries.
+  CODEARTIFACT_DOMAIN: ""
+  CODEARTIFACT_DOMAIN_OWNER: ""                 # AWS account id that owns the domain
+  CODEARTIFACT_PYPI_REPO: ""
+  CODEARTIFACT_NPM_REPO: ""
+
   # Vulnerability scan + fix (off until MRSENTRY_ECR_IMAGE is set).
-  MRSENTRY_AWS_PROFILE: ""                      # profile name from AWS_PROFILES_*, used for ECR (and Bedrock)
-  MRSENTRY_ECR_IMAGE: ""                        # e.g. 105579006850.dkr.ecr.eu-west-1.amazonaws.com/my-service
+  MRSENTRY_ECR_IMAGE: ""                        # e.g. 123456789012.dkr.ecr.eu-west-1.amazonaws.com/my-service
   MRSENTRY_MR_FIX: "true"                       # "false": list fixes in the MR overview but don't push them
   MRSENTRY_FIX_WHEN: "manual"                   # manual = a developer clicks to push the fix; or on_success
 
   # Reviewer threads: "report" lists open threads that still look unaddressed in the overview.
   MRSENTRY_REVIEW__HUMAN_THREADS: "off"         # off | report | fail
-  MRSENTRY_THREADS_GATE: "false"                # "true" adds mrsentry-threads, a blocking job (like the old -v)
+  MRSENTRY_THREADS_GATE: "false"                # "true" adds mrsentry-threads, a blocking job
 
   MRSENTRY_DISABLED: "false"                    # "true" turns every mrsentry job off
-  AWS_REGION: eu-west-1
 
   # The MR fix runs in a generated child pipeline; it reuses .mrsentry_fix_base from the variant file.
   MRSENTRY_CHILD_EXTENDS: .mrsentry_fix_base
 
+.mrsentry_aws:
+  script:
+    - |
+      # GitLab OIDC -> AWS. boto3 and the AWS CLI pick these up through the standard credential chain.
+      if [ -n "${MRSENTRY_AWS_ROLE_ARN:-}" ]; then
+        printf '%s' "$MRSENTRY_AWS_ID_TOKEN" > /tmp/mrsentry-web-identity
+        export AWS_ROLE_ARN="$MRSENTRY_AWS_ROLE_ARN" AWS_WEB_IDENTITY_TOKEN_FILE=/tmp/mrsentry-web-identity
+        export AWS_ROLE_SESSION_NAME="mrsentry-${CI_PROJECT_ID}-${CI_PIPELINE_ID}"
+      fi
+
 .mrsentry_install:
   script:
     - |
-      # Read the mirror with the job token, scoped to that one repository, never in a URL or the log.
-      git config --global "http.${MRSENTRY_SOURCE_REPO}.extraHeader" \
-        "Authorization: Basic $(printf 'gitlab-ci-token:%s' "$CI_JOB_TOKEN" | base64 | tr -d '\n')"
-      SPEC="mrsentry @ git+${MRSENTRY_SOURCE_REPO}@${MRSENTRY_CI_REF}"
-      if python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
-        python3 -m venv /tmp/mrsentry && /tmp/mrsentry/bin/pip install --quiet --disable-pip-version-check "$SPEC"
+      if command -v mrsentry >/dev/null 2>&1; then
+        echo "mrsentry already installed"
       else
-        # No Python 3.11+ in this image (common in Java/Node images): uv provides a managed Python 3.12.
-        python3 -m pip install --quiet --user uv
-        export UV_INDEX_URL="${UV_INDEX_URL:-$(python3 -m pip config get global.index-url 2>/dev/null || true)}"
-        python3 -m uv venv --quiet --python 3.12 /tmp/mrsentry
-        VIRTUAL_ENV=/tmp/mrsentry python3 -m uv pip install --quiet "$SPEC"
+        # Read the mirror with the job token, scoped to that one repository, never in a URL or the log.
+        git config --global "http.${MRSENTRY_SOURCE_REPO}.extraHeader" \
+          "Authorization: Basic $(printf 'gitlab-ci-token:%s' "$CI_JOB_TOKEN" | base64 | tr -d '\n')"
+        SPEC="mrsentry @ git+${MRSENTRY_SOURCE_REPO}@${MRSENTRY_CI_REF}"
+        if python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null \
+            && python3 -m venv /tmp/mrsentry 2>/dev/null; then
+          /tmp/mrsentry/bin/pip install --quiet --disable-pip-version-check "$SPEC"
+        else
+          # No Python 3.11+ with venv in this image (common in Java/Node images): uv provides a managed Python 3.12.
+          rm -rf /tmp/mrsentry
+          python3 -m pip install --quiet --user uv
+          export UV_INDEX_URL="${UV_INDEX_URL:-$(python3 -m pip config get global.index-url 2>/dev/null || true)}"
+          python3 -m uv venv --quiet --python 3.12 /tmp/mrsentry
+          VIRTUAL_ENV=/tmp/mrsentry python3 -m uv pip install --quiet "$SPEC"
+        fi
+        git config --global --unset-all "http.${MRSENTRY_SOURCE_REPO}.extraHeader"
+        export PATH="/tmp/mrsentry/bin:$PATH"
       fi
-      git config --global --unset-all "http.${MRSENTRY_SOURCE_REPO}.extraHeader"
-      export PATH="/tmp/mrsentry/bin:$PATH"
       mrsentry version
 
 # Language setup for fix jobs (registry login, build tools). Each variant replaces it.
@@ -79,21 +99,20 @@ variables:
   image: $MRSENTRY_JOB_IMAGE
   stage: review
   id_tokens:
-    GITLAB_OIDC_TOKEN:
-      aud: https://git.tech.theverygroup.com
+    MRSENTRY_AWS_ID_TOKEN:
+      aud: sts.amazonaws.com
   variables:
     GIT_DEPTH: "0"                              # full history: merge-base diffs and pushes
   before_script:
-    - !reference [ .pe__common__aws_profile_setup, before_script ]
+    - !reference [ .mrsentry_aws, script ]
     - |
-      # pip from CodeArtifact, as in the platform's .python_base
-      if aws configure list-profiles 2>/dev/null | grep -qx codeartifact; then
-        AWS_PROFILE=codeartifact aws codeartifact login --tool pip --repository pypi-store --domain tvg \
-          --domain-owner 289066362524 --region "$AWS_REGION"
+      # Optional: pip from CodeArtifact. The token goes in user-level pip config, never in the repo.
+      if [ -n "$CODEARTIFACT_DOMAIN" ] && [ -n "$CODEARTIFACT_PYPI_REPO" ] && command -v aws >/dev/null; then
+        aws codeartifact login --tool pip --repository "$CODEARTIFACT_PYPI_REPO" --domain "$CODEARTIFACT_DOMAIN" \
+          --domain-owner "$CODEARTIFACT_DOMAIN_OWNER" --region "$AWS_REGION"
       fi
     - !reference [ .mrsentry_install, script ]
     - |
-      if [ -n "$MRSENTRY_AWS_PROFILE" ]; then export AWS_PROFILE="$MRSENTRY_AWS_PROFILE"; fi
       if [ -z "$MRSENTRY_MODEL" ]; then unset MRSENTRY_MODEL; fi
       # generated child jobs run on the same kind of runner as this job
       export MRSENTRY_CHILD_TAGS="${MRSENTRY_CHILD_TAGS:-$(printf '%s' "${CI_RUNNER_TAGS:-}" | tr -d '[]" ')}"
@@ -124,7 +143,7 @@ mrsentry-review:
   rules:
     - if: $MRSENTRY_DISABLED == "true"
       when: never
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"   # mr (== auto)
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
   script:
     - |
       if [ "$MRSENTRY_MR_FIX" != "true" ]; then export MRSENTRY_FIX__ENABLED=false; fi
@@ -141,7 +160,7 @@ mrsentry-threads:
   rules:
     - if: $MRSENTRY_DISABLED == "true" || $MRSENTRY_THREADS_GATE != "true"
       when: never
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"   # mr (== auto)
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
   script:
     - mrsentry threads
   allow_failure: false
@@ -155,7 +174,7 @@ mrsentry-fix:
   rules:
     - if: $MRSENTRY_DISABLED == "true" || $MRSENTRY_ECR_IMAGE == ""
       when: never
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"   # mr (== auto; the fix job follows MRSENTRY_FIX_WHEN)
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"   # the fix job itself follows MRSENTRY_FIX_WHEN
   trigger:
     include:
       - artifact: mrsentry-out/fix-pipeline.yml
@@ -173,6 +192,6 @@ mrsentry-scheduled-fix:
   rules:
     - if: $MRSENTRY_DISABLED == "true" || $MRSENTRY_ECR_IMAGE == ""
       when: never
-    - if: $CI_PIPELINE_SOURCE == "schedule"   # schedule (== auto)
+    - if: $CI_PIPELINE_SOURCE == "schedule"
   script:
     - mrsentry run scheduled --image "$MRSENTRY_ECR_IMAGE"

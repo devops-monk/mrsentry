@@ -33,7 +33,7 @@ Homepage = "https://mrsentry.devops-monk.com"
 Documentation = "https://mrsentry.devops-monk.com/docs/"
 
 [tool.hatch.build.targets.sdist]
-include = ["/src/mrsentry", "/templates/ci", "/README.md", "/pyproject.toml"]
+include = ["/src/mrsentry", "/templates/ci", "/README.md", "/LICENSE", "/CHANGELOG.md", "/pyproject.toml"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/mrsentry"]
