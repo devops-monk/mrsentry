@@ -91,6 +91,23 @@ def _overrides(*, mr_url: str | None = None, project: str | None = None, mr: int
     return o
 
 
+def _with_instructions(s: Settings, path: str | None) -> Settings:
+    """Append the contents of an instructions file to review.extra_instructions."""
+    if not path:
+        return s
+    f = Path(path).expanduser()
+    if not f.is_file():
+        raise typer.BadParameter(f"instructions file not found: {path}", param_hint="--instructions-file")
+    text = f.read_text(errors="replace").strip()
+    if text:
+        s.review.extra_instructions = f"{s.review.extra_instructions.strip()}\n\n{text}".strip()
+    return s
+
+
+InstructionsOpt = typer.Option(None, "--instructions-file", envvar="MRSENTRY_INSTRUCTIONS_FILE",
+                               help="File with review instructions, appended to review.extra_instructions.")
+
+
 def _settings(config: str | None, overrides: dict, verbose: bool, model: str | None = None,
               repo_dir: str | None = None) -> Settings:
     s, warns = load_settings(config, repo_dir=repo_dir, cli_overrides=overrides, explicit_model=bool(model))
@@ -155,7 +172,7 @@ def version() -> None:
 def review(config: str | None = ConfigOpt, mr_url: str | None = MrUrlOpt, project: str | None = ProjectOpt,
            mr: int | None = MrOpt, gitlab_url: str | None = GitlabUrlOpt, repo_path: str | None = RepoPathOpt,
            dry_run: bool | None = DryRunOpt, output_dir: str | None = OutDirOpt, fail_on: str | None = FailOnOpt,
-           model: str | None = ModelOpt,
+           model: str | None = ModelOpt, instructions_file: str | None = InstructionsOpt,
            full: bool = typer.Option(False, "--full", help="Re-review every file (ignore incremental cache)."),
            local: bool = typer.Option(False, "--local", help="Review your local branch (commits, uncommitted and "
                                       "new files) against the base branch and print the result. No GitLab needed."),
@@ -169,7 +186,7 @@ def review(config: str | None = ConfigOpt, mr_url: str | None = MrUrlOpt, projec
     With --local, review your changes before pushing instead.
     """
     def go_local() -> int:
-        s = _settings(config, _overrides(fail_on=fail_on), verbose, model)
+        s = _with_instructions(_settings(config, _overrides(fail_on=fail_on), verbose, model), instructions_file)
         from .flows import local_review_flow
         from .local import render_terminal
         from .report import review_json
@@ -195,9 +212,10 @@ def review(config: str | None = ConfigOpt, mr_url: str | None = MrUrlOpt, projec
         if local:
             return go_local()
         extra = {"review.incremental": False} if full else None
-        s = _settings(config, _overrides(mr_url=mr_url, project=project, mr=mr, gitlab_url=gitlab_url,
+        s = _with_instructions(
+            _settings(config, _overrides(mr_url=mr_url, project=project, mr=mr, gitlab_url=gitlab_url,
                                          dry_run=dry_run, out_dir=output_dir, fail_on=fail_on, extra=extra),
-                      verbose, model)
+                      verbose, model), instructions_file)
         from .flows import review_flow
 
         return _print_flow(review_flow(s, repo_path=repo_path))
@@ -318,6 +336,7 @@ def run_mr(config: str | None = ConfigOpt, image: str | None = ImageOpt, mr_url:
            project: str | None = ProjectOpt, mr: int | None = MrOpt, gitlab_url: str | None = GitlabUrlOpt,
            repo_path: str | None = RepoPathOpt, dry_run: bool | None = DryRunOpt, output_dir: str | None = OutDirOpt,
            fail_on: str | None = FailOnOpt, model: str | None = ModelOpt,
+           instructions_file: str | None = InstructionsOpt,
            fix_when: str = typer.Option("on_success", "--fix-when", envvar="MRSENTRY_FIX_WHEN",
                                         help="on_success | manual: how the generated child fix job runs."),
            child_image: str = typer.Option("", "--child-image", envvar="MRSENTRY_IMAGE",
@@ -325,9 +344,10 @@ def run_mr(config: str | None = ConfigOpt, image: str | None = ImageOpt, mr_url:
            verbose: bool = VerboseOpt) -> None:
     """MR pipeline: AI review + ECR scan, overview note, and a generated child pipeline for the fix job."""
     def go() -> int:
-        s = _settings(config, _overrides(mr_url=mr_url, project=project, mr=mr, gitlab_url=gitlab_url,
+        s = _with_instructions(
+            _settings(config, _overrides(mr_url=mr_url, project=project, mr=mr, gitlab_url=gitlab_url,
                                          dry_run=dry_run, out_dir=output_dir, fail_on=fail_on,
-                                         extra={"ecr.image": image}), verbose, model)
+                                         extra={"ecr.image": image}), verbose, model), instructions_file)
         from .flows import run_mr_flow
 
         return _print_flow(run_mr_flow(s, repo_path=repo_path, child_image=child_image, fix_when=fix_when))

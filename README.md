@@ -260,7 +260,7 @@ Teams configure ECR differently, so mrsentry reads the **effective** configurati
 ## Commands
 
 ```
-mrsentry review     --mr-url URL | --project P --mr N   [--dry-run] [--full] [--fail-on high] [--model M]
+mrsentry review     --mr-url URL | --project P --mr N   [--dry-run] [--full] [--fail-on high] [--model M] [--instructions-file F]
 mrsentry scan       --image REPO[:TAG|@DIGEST] [--repo-path .] [--min-severity high] [--on-stale rescan]
 mrsentry fix        --image ... | --scan-report FILE   --mode new-mr|existing-mr [--mr N] [--target-branch B]
                     [--allow-major] [--no-llm-repair] [--draft] [--dry-run]
@@ -329,6 +329,7 @@ In CI, `CI_SERVER_URL`, `CI_PROJECT_ID` and `CI_MERGE_REQUEST_IID` are picked up
 | `review.incremental` | `MRSENTRY_REVIEW__INCREMENTAL` | bool | `true` | Skip files whose diff is identical to the last reviewed one. |
 | `review.suggestions` | `MRSENTRY_REVIEW__SUGGESTIONS` | bool | `true` | Emit GitLab ```suggestion``` blocks when safe. |
 | `review.guidelines` | `MRSENTRY_REVIEW__GUIDELINES` | list | `["bundled:general", "bundled:java", "bundled:python", "bundled:typescript", "repo:.mrsentry/guidelines.yml"]` | Guideline packs: `bundled:<name>`, `repo:<path>` or an absolute path. |
+| `--instructions-file` | `MRSENTRY_INSTRUCTIONS_FILE` | path |  | File of review instructions (`review`, `run mr`), appended to `review.extra_instructions`. Keep it outside the MR branch if authors must not change it. |
 | `review.extra_instructions` | `MRSENTRY_REVIEW__EXTRA_INSTRUCTIONS` | str |  | Free-text team instructions appended to the prompt. |
 | `review.language` | `MRSENTRY_REVIEW__LANGUAGE` | str | `"English"` | Language used for comments. |
 | `review.skip_draft_mr` | `MRSENTRY_REVIEW__SKIP_DRAFT_MR` | bool | `false` | Skip MRs marked Draft. |
