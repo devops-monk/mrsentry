@@ -208,6 +208,7 @@ llm:
     openai:    { model: "openai/gpt-4.1", api_key_env: OPENAI_API_KEY }
     proxy:     { model: "litellm_proxy/claude-sonnet", api_base: "https://litellm.internal", api_key_env: LITELLM_KEY }
     local:     { model: "openai/qwen2.5-coder-32b", api_base: "http://vllm:8000/v1", api_key_env: VLLM_KEY }
+    glm:       { model: "zai/glm-4.6", api_key_env: ZAI_API_KEY }
   roles: { review: default, summarize: azure, fix_repair: default }   # per-task model
   fallbacks: [proxy]                                                  # tried on errors/rate limits
   max_cost_usd_per_run: 5
@@ -215,6 +216,7 @@ llm:
 
 - **Quick override:** `--model azure/my-deployment`, or set `MRSENTRY_MODEL`.
 - **Azure with no config:** when `AZURE_OPENAI_API_ENDPOINT`, `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_API_DEPLOYMENT_NAME` are set and nothing else names a model, they become the default profile (`AZURE_OPENAI_API_VERSION` optional).
+- **GLM (Z.ai):** use the `zai/` provider as in the `glm` profile above (`--model zai/glm-4.6`). For a self-hosted or gateway GLM, use the OpenAI-compatible form: `{ model: "openai/glm-4.6", api_base: "https://<endpoint>/v1", api_key_env: GLM_KEY }`. Check model IDs against Z.ai's current catalogue. The model must support function calling, because the reviewer uses tools.
 - **Structured output:** uses forced tool calls, with a JSON fallback for models without tool support. Results are validated with pydantic and get one self-repair round-trip.
 - **Cost and tokens:** reported in every overview note.
 
