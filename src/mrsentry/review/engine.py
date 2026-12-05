@@ -7,6 +7,7 @@ import hashlib
 import json
 import logging
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -17,6 +18,7 @@ from ..diff import FileDiff, evidence_matches
 from ..errors import LLMError
 from ..guidelines import Guideline, for_file, load_guidelines
 from ..llm import LLM, BudgetExceeded
+from ..llm.client import call_label
 from ..tools import Sandbox, build_tools
 from . import prompts
 from .context import enclosing_blocks, estimate_tokens, imports_of, language_of, repo_conventions
@@ -189,6 +191,7 @@ class ReviewEngine:
             issues: str = "", rejected: list[str] | None = None, describe: bool = False) -> ReviewResult:
         self.rejected = "\n".join(f"- {t}" for t in rejected or [])
         result = ReviewResult()
+        t_start = time.monotonic()
         items = self.select_files(files, result)
         result.reviewed_files = sorted({it.fd.path for it in items})
         # Deterministic findings: secrets on every changed file, pattern rules on the reviewed ones.
@@ -199,6 +202,14 @@ class ReviewEngine:
             result.verdict = self._verdict(fixed)
             return result
         units = self.build_units(items)
+        try:
+            model = self.llm.model_name("review")
+        except Exception:  # a bare LLM stub in tests has no config
+            model = "the configured model"
+        log.info("Reviewing %d file(s) in %d unit(s) with %s (%d in parallel, up to %d tool round(s) per unit). "
+                 "Model calls are logged as they finish.", len(items), len(units), model,
+                 min(max(1, self.cfg.concurrency), len(units)),
+                 self.cfg.agent.max_steps if self.cfg.agent.enabled else 0)
         stack = ", ".join(sorted({it.language for it in items if it.language})) or "mixed"
         conventions = repo_conventions(self.root)
         overview = ", ".join(f"{f.path} (+{f.added}/-{f.removed})" for f in files[:80])
@@ -207,13 +218,21 @@ class ReviewEngine:
 
         def run_unit(idx_unit: tuple[int, ReviewUnit]) -> tuple[list[Finding], str]:
             idx, unit = idx_unit
+            n = f"{idx + 1}/{len(units)}"
+            t0 = time.monotonic()
+            log.info("unit %s started: %s", n, ", ".join(f.fd.path for f in unit.files))
             try:
-                return self._review_unit(unit, idx + 1, len(units), stack, conventions, title, description,
-                                         overview, issues)
+                with call_label(f"review unit {n}"):
+                    out = self._review_unit(unit, idx + 1, len(units), stack, conventions, title, description,
+                                            overview, issues)
+                log.info("unit %s done in %.0fs: %d candidate finding(s)", n, time.monotonic() - t0, len(out[0]))
+                return out
             except BudgetExceeded as e:
+                log.warning("unit %s stopped after %.0fs: %s", n, time.monotonic() - t0, e)
                 result.unit_errors.append(f"unit {idx + 1}: {e}")
                 return [], ""
             except LLMError as e:
+                log.warning("unit %s failed after %.0fs: %s", n, time.monotonic() - t0, e)
                 result.unit_errors.append(f"unit {idx + 1} ({', '.join(f.fd.path for f in unit.files)}): {e}")
                 return [], ""
 
@@ -223,6 +242,7 @@ class ReviewEngine:
             raise LLMError("every review unit failed: " + "; ".join(result.unit_errors[:3]))
 
         candidates = [f for fs, _ in outs for f in fs]
+        log.info("Checking %d candidate finding(s) against the diff", len(candidates))
         unit_summaries = [s for _, s in outs if s]
         fd_by_path: dict[str, FileDiff] = {}
         for it in items:
@@ -231,7 +251,9 @@ class ReviewEngine:
         anchored = self._dedupe(anchored)
 
         if self.cfg.summarizer and anchored:
-            anchored = self._critic(anchored, unit_summaries, title, result)
+            log.info("Critic pass over %d finding(s)", len(anchored))
+            with call_label("critic pass"):
+                anchored = self._critic(anchored, unit_summaries, title, result)
         else:
             result.summary = " ".join(unit_summaries)[:2000]
             result.verdict = self._verdict(anchored)
@@ -240,7 +262,9 @@ class ReviewEngine:
             if result.verdict != "request_changes":
                 result.verdict = self._verdict(anchored)
         if self.cfg.guide or describe:
-            guide = self._guide(files, unit_summaries, result, title, description, issues, describe=describe)
+            log.info("Writing the reviewer guide")
+            with call_label("reviewer guide"):
+                guide = self._guide(files, unit_summaries, result, title, description, issues, describe=describe)
             if guide is not None:
                 result.description = guide.mr_description.strip() if describe else ""
                 guide.mr_description = ""
@@ -250,6 +274,7 @@ class ReviewEngine:
                     or a.finding.category == "security" and a.finding.severity.rank >= Severity.low.rank]
         anchored.sort(key=lambda a: (-a.finding.severity.rank, -a.finding.confidence))
         result.findings = anchored
+        log.info("Review finished in %.0fs: %d finding(s)", time.monotonic() - t_start, len(anchored))
         return result
 
     def _review_unit(self, unit: ReviewUnit, idx: int, total: int, stack: str, conventions: str, title: str,

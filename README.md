@@ -312,6 +312,7 @@ In CI, `CI_SERVER_URL`, `CI_PROJECT_ID` and `CI_MERGE_REQUEST_IID` are picked up
 | `llm.roles.fix_repair` | `MRSENTRY_LLM__ROLES__FIX_REPAIR` | str | `"default"` | Profile used for repairing builds broken by dependency bumps. |
 | `llm.fallbacks` | `MRSENTRY_LLM__FALLBACKS` | list |  | Profiles tried in order when a call fails. |
 | `llm.max_retries` | `MRSENTRY_LLM__MAX_RETRIES` | int | `3` | Retries per call (rate limits, transient errors). |
+| `llm.progress_interval_s` | `MRSENTRY_LLM__PROGRESS_INTERVAL_S` | float | `30.0` | While one model call is in flight, log a 'still waiting' line this often so a slow call does not look like a hang. 0 turns it off. |
 | `llm.max_cost_usd_per_run` | `MRSENTRY_LLM__MAX_COST_USD_PER_RUN` | float | `5.0` | Abort further LLM calls once estimated cost exceeds this. |
 | `llm.input_token_budget` | `MRSENTRY_LLM__INPUT_TOKEN_BUDGET` | int | `600000` | Total input-token budget for one review run. |
 | `review.enabled` | `MRSENTRY_REVIEW__ENABLED` | bool | `true` | Run the AI code review step. |
@@ -461,6 +462,7 @@ Artifacts go to `mrsentry-out/` (`output.dir`):
 
 - Start with **`mrsentry doctor`**.
 - **`401/403` from GitLab:** the token lacks `api` scope or Developer role. `CI_JOB_TOKEN` won't work.
+- **The review job is quiet for minutes:** it is probably working. A review is many sequential model calls, and each is logged as it finishes, tagged with its unit: `LLM [review unit 2/3] zai/glm-4.7: 18.4s, 4,120 in / 880 out tokens`. Units, the critic pass and the reviewer guide get their own lines, and `still waiting for the model (60s so far)` repeats every `llm.progress_interval_s` seconds (30 by default) during one slow call. A model that spends its time reasoning is the usual cause of slow calls; use a faster model for `llm.roles.review`, or lower `review.agent.max_steps`.
 - **"draft notes unavailable":** older GitLab. mrsentry automatically posts discussions directly.
 - **Comments landing in the overview instead of inline:** GitLab rejected the position, e.g. the line is outside the diff. Details are in `mrsentry-report.json`.
 - **`maven dependency tree unavailable`:** use the `full` image, or install Maven or Gradle. Private repositories need `settings.xml` / `init.gradle` plus `fix.build_env_passthrough`.

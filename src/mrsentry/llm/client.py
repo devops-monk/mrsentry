@@ -10,13 +10,15 @@ not support tool calling.
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import json
 import logging
 import os
 import re
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TypeVar
@@ -27,6 +29,41 @@ from ..config import LLMConfig, LLMProfile
 from ..errors import LLMError
 
 log = logging.getLogger(__name__)
+
+_LABEL: contextvars.ContextVar[str] = contextvars.ContextVar("mrsentry_llm_label", default="")
+
+
+@contextlib.contextmanager
+def call_label(label: str) -> Iterator[None]:
+    """Tag the model calls made inside this block (e.g. "review unit 2/3") so progress lines say what they are for.
+
+    A ContextVar is per thread, so units running in the engine's thread pool each keep their own label."""
+    token = _LABEL.set(label)
+    try:
+        yield
+    finally:
+        _LABEL.reset(token)
+
+
+class _Heartbeat:
+    """Logs "still waiting" every `every` seconds while one model call is in flight (0 = off)."""
+
+    def __init__(self, what: str, every: float):
+        self.what, self.every = what, every
+        self._stop = threading.Event()
+        self._t0 = time.monotonic()
+
+    def __enter__(self) -> _Heartbeat:
+        if self.every > 0:
+            threading.Thread(target=self._run, daemon=True, name="mrsentry-heartbeat").start()
+        return self
+
+    def _run(self) -> None:
+        while not self._stop.wait(self.every):
+            log.info("%s: still waiting for the model (%.0fs so far)", self.what, time.monotonic() - self._t0)
+
+    def __exit__(self, *exc: object) -> None:
+        self._stop.set()
 T = TypeVar("T", bound=BaseModel)
 
 os.environ.setdefault("LITELLM_LOG", "ERROR")
@@ -124,11 +161,15 @@ class LLM:
         for name in chain:
             prof = self._profile(name)
             args = {**profile_kwargs(prof), "messages": messages, **kw}
+            what = f"LLM [{_LABEL.get() or role}] {prof.model}"
             for attempt in range(self.cfg.max_retries + 1):
                 try:
                     fn = self._completion or _litellm().completion
-                    resp = _call(fn, args)
-                    self._account(prof.model, resp)
+                    t0 = time.monotonic()
+                    with _Heartbeat(what, self.cfg.progress_interval_s):
+                        resp = _call(fn, args)
+                    inp, out = self._account(prof.model, resp)
+                    log.info("%s: %.1fs, %s in / %s out tokens", what, time.monotonic() - t0, f"{inp:,}", f"{out:,}")
                     self._transcript(role, prof.model, args, resp)
                     return resp
                 except BudgetExceeded:
@@ -143,10 +184,13 @@ class LLM:
                     if not transient or attempt >= self.cfg.max_retries:
                         log.warning("LLM %s failed (%s): %s", prof.model, type(e).__name__, str(e)[:300])
                         break
-                    time.sleep(min(2 ** attempt * 2, 30))
+                    wait = min(2 ** attempt * 2, 30)
+                    log.info("%s: %s, retry %d/%d in %ds", what, type(e).__name__, attempt + 1,
+                             self.cfg.max_retries, wait)
+                    time.sleep(wait)
         raise LLMError(f"all LLM profiles failed for role {role}: {last}")
 
-    def _account(self, model: str, resp: Any) -> None:
+    def _account(self, model: str, resp: Any) -> tuple[int, int]:
         usage = getattr(resp, "usage", None) or {}
 
         def get(k: str) -> int:
@@ -161,6 +205,7 @@ class LLM:
                 cost = 0.0
         with self._lock:
             self.usage.add(model, inp, out, cost)
+        return inp, out
 
     def _transcript(self, role: str, model: str, args: dict, resp: Any) -> None:
         if not self.transcript_dir:

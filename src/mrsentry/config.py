@@ -104,6 +104,9 @@ class LLMConfig(_Model):
     roles: LLMRoles = Field(default_factory=LLMRoles, description="Which profile each task uses.")
     fallbacks: list[str] = Field(default_factory=list, description="Profiles tried in order when a call fails.")
     max_retries: int = Field(3, description="Retries per call (rate limits, transient errors).")
+    progress_interval_s: float = Field(
+        30.0, description="While one model call is in flight, log a 'still waiting' line this often so a slow call "
+        "does not look like a hang. 0 turns it off.")
     max_cost_usd_per_run: float = Field(5.0, description="Abort further LLM calls once estimated cost exceeds this.")
     input_token_budget: int = Field(600_000, description="Total input-token budget for one review run.")
 
