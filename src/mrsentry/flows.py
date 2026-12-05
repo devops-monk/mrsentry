@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -313,27 +314,35 @@ def ecr_scanner(s: Settings):
     return ECRScanner(s.ecr)
 
 
-def load_scan_report(path: str | Path):
+def load_scan_report(path: str | Path, s: Settings | None = None, root: Path | None = None):
+    """Load a previous mrsentry report, or an OSV-Scanner / Trivy / Grype JSON report (auto-detected)."""
     import json
 
-    from .ecr import ScanResult
+    from .ecr import ScanResult, filter_findings
+    from .ecr.importers import detect_format, load_external_report
     from .errors import ConfigError
 
     try:
         data = json.loads(Path(path).read_text())
     except (OSError, ValueError) as e:
         raise ConfigError(f"cannot read scan report {path}: {e}") from e
-    scan = data.get("scan") if "scan" in data else data
-    if not scan:
+    if detect_format(data) != "mrsentry":
+        scan = load_external_report(path, name=os.environ.get("CI_PROJECT_NAME", "") or (root.name if root else ""),
+                                    root=root)
+        if s is not None:
+            filter_findings(scan, s.ecr)
+        return scan
+    scan_json = data.get("scan") if "scan" in data else data
+    if not scan_json:
         raise ConfigError(f"{path} contains no scan section")
-    return ScanResult.from_json(scan)
+    return ScanResult.from_json(scan_json)
 
 
 def scan_and_map(s: Settings, repo_root: Path | None, image: str | None = None, scan_report: str | None = None):
-    """Run the ECR scan (or load a previous report) and map findings to code dependencies."""
+    """Run the ECR scan (or load a report) and map findings to code dependencies."""
     from .deps import discover, map_vulnerabilities
 
-    scan = load_scan_report(scan_report) if scan_report else ecr_scanner(s).scan(image or s.ecr.image)
+    scan = load_scan_report(scan_report, s, repo_root) if scan_report else ecr_scanner(s).scan(image or s.ecr.image)
     if repo_root is not None:
         graphs, notes = discover(repo_root, env_keep=set(s.fix.build_env_passthrough))
         scan.mapping = map_vulnerabilities(scan.vulnerabilities, graphs, allow_major=s.fix.allow_major_upgrades)
@@ -341,11 +350,12 @@ def scan_and_map(s: Settings, repo_root: Path | None, image: str | None = None, 
     return scan
 
 
-def scan_flow(s: Settings, *, repo_path: str | None = None, image: str | None = None) -> FlowResult:
+def scan_flow(s: Settings, *, repo_path: str | None = None, image: str | None = None,
+              scan_report: str | None = None) -> FlowResult:
     """Standalone scan: report only (optionally against a local checkout for dependency mapping)."""
     res = FlowResult()
     root = Path(repo_path).resolve() if repo_path else None
-    scan = scan_and_map(s, root, image)
+    scan = scan_and_map(s, root, image, scan_report)
     res.scan = scan
     md = scan.to_markdown()
     res.artifacts = write_artifacts(s.output.dir, s.output.formats, scan=scan.to_json(), overview_md=md,

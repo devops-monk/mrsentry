@@ -259,6 +259,22 @@ Teams configure ECR differently, so mrsentry reads the **effective** configurati
    - `existing-mr`: a fast-forward commit on the MR source branch (no force push), after a head-SHA check. Fork MRs get the patch as a comment. If the source branch is protected, a fix MR targeting it is opened instead.
    - Commits carry a `Mrsentry-Fix: <fingerprint>` trailer, which is the loop guard.
 
+## Using another scanner (OSV-Scanner, Trivy, Grype)
+
+`mrsentry scan` and `mrsentry fix` accept `--scan-report <file>` (or `MRSENTRY_SCAN_REPORT`) instead of querying ECR. The
+format is detected from the JSON. Supported: **OSV-Scanner** (`osv-scanner scan --format json`), **Trivy**
+(`--format json`), **Grype** (`-o json`) and mrsentry's own `mrsentry-report.json`. SARIF is rejected on purpose: it has
+no package, version or fixed-version fields, so a fix cannot be derived from it.
+
+```bash
+osv-scanner scan --format json --output osv.json -L gradle.lockfile -L package-lock.json
+mrsentry fix --mode new-mr --scan-report osv.json
+```
+
+The same `ecr.min_severity`, `ecr.include_os_packages` and `ecr.ignore` rules apply to imported reports. OSV severity is
+the advisory group's score when present, otherwise its label, otherwise `medium`. Gradle projects need a
+`gradle.lockfile` (turn on dependency locking) or OSV-Scanner has nothing to read.
+
 ## Commands
 
 ```

@@ -491,35 +491,7 @@ class ECRScanner:
                                                  f"(max age {self.cfg.freshness_max_age})")
 
     def _filter(self, res: ScanResult) -> None:
-        today = date.today()
-        ignores = []
-        for ig in self.cfg.ignore:
-            if ig.expires:
-                try:
-                    if date.fromisoformat(ig.expires) < today:
-                        continue
-                except ValueError:
-                    pass
-            ignores.append(ig)
-        kept = []
-        seen = set()
-        for v in res.vulnerabilities:
-            if v.severity.rank < self.cfg.min_severity.rank:
-                continue
-            if self.cfg.include_os_packages == "ignore" and v.ecosystem == "os":
-                continue
-            hit = next((i for i in ignores if (i.id == v.id or i.id in v.related) and
-                        (not i.package or i.package == v.package)), None)
-            if hit:
-                res.ignored.append((v.id, hit.reason))
-                continue
-            key = (v.id, v.package, v.version, v.file_path)
-            if key in seen:
-                continue
-            seen.add(key)
-            kept.append(v)
-        kept.sort(key=lambda v: (-v.severity.rank, -(v.cvss or 0), v.package))
-        res.vulnerabilities = kept
+        filter_findings(res, self.cfg)
 
     def registry_auth(self, registry_id: str | None) -> tuple[str, str]:
         import base64
@@ -528,6 +500,39 @@ class ECRScanner:
         data = self.ecr.get_authorization_token(**kw)["authorizationData"][0]
         user, pwd = base64.b64decode(data["authorizationToken"]).decode().split(":", 1)
         return user, pwd
+
+
+def filter_findings(res: ScanResult, cfg: ECRConfig) -> None:
+    """Apply min_severity, OS-package and ignore rules; de-duplicate and sort. Shared by ECR and imported reports."""
+    today = date.today()
+    ignores = []
+    for ig in cfg.ignore:
+        if ig.expires:
+            try:
+                if date.fromisoformat(ig.expires) < today:
+                    continue
+            except ValueError:
+                pass
+        ignores.append(ig)
+    kept = []
+    seen = set()
+    for v in res.vulnerabilities:
+        if v.severity.rank < cfg.min_severity.rank:
+            continue
+        if cfg.include_os_packages == "ignore" and v.ecosystem == "os":
+            continue
+        hit = next((i for i in ignores if (i.id == v.id or i.id in v.related) and
+                    (not i.package or i.package == v.package)), None)
+        if hit:
+            res.ignored.append((v.id, hit.reason))
+            continue
+        key = (v.id, v.package, v.version, v.file_path)
+        if key in seen:
+            continue
+        seen.add(key)
+        kept.append(v)
+    kept.sort(key=lambda v: (-v.severity.rank, -(v.cvss or 0), v.package))
+    res.vulnerabilities = kept
 
 
 class LocalScanner:

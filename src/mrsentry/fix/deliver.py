@@ -21,6 +21,18 @@ def _slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:40] or "image"
 
 
+def _target(scan: ScanResult) -> str:
+    if scan.status == "imported":
+        return f"`{scan.repository}`"
+    return f"image `{scan.repository}:{scan.tag}`"
+
+
+def _scan_origin(scan: ScanResult) -> str:
+    if scan.status == "imported":
+        return f"imported {scan.source} report"
+    return f"ECR scanning: {scan.profile.describe()}"
+
+
 def commit_message(res: FixResult, scan: ScanResult) -> str:
     lines = [f"fix(security): remediate {len({i for c in res.changes for i in c.ids})} vulnerabilities in "
              f"{scan.repository}", ""]
@@ -33,8 +45,8 @@ def commit_message(res: FixResult, scan: ScanResult) -> str:
 def mr_description(res: FixResult, scan: ScanResult, extra: str = "") -> str:
     kinds = {"direct": "direct upgrade", "pin": "pinned transitive", "parent": "upgraded parent"}
     lines = ["## 🛡️ mrsentry: container vulnerability fix", "",
-             f"Remediates **High/Critical** findings for image `{scan.repository}:{scan.tag}` "
-             f"(ECR scanning: {scan.profile.describe()}, source `{scan.source}`).", "",
+             f"Remediates **High/Critical** findings for {_target(scan)} "
+             f"({_scan_origin(scan)}, source `{scan.source}`).", "",
              "| Package | From → To | How | Fixes |", "|---|---|---|---|"]
     for c in res.changes:
         how = kinds.get(c.kind, c.kind) + (f" (brings `{c.via}` to a fixed version)" if c.via else "")

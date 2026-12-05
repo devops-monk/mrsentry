@@ -44,6 +44,9 @@ ProjectOpt = typer.Option(None, "--project", "-p", help="Project id or path (env
 MrOpt = typer.Option(None, "--mr", "-m", help="MR IID (env: CI_MERGE_REQUEST_IID).")
 GitlabUrlOpt = typer.Option(None, "--gitlab-url", help="GitLab base URL (env: CI_SERVER_URL).")
 RepoPathOpt = typer.Option(None, "--repo-path", help="Use this local checkout instead of cloning.")
+ScanReportOpt = typer.Option(None, "--scan-report", envvar="MRSENTRY_SCAN_REPORT",
+                             help="Read findings from a JSON report instead of querying ECR: OSV-Scanner, Trivy, "
+                                  "Grype, or a previous mrsentry-report.json (format is auto-detected).")
 DryRunOpt = typer.Option(None, "--dry-run/--no-dry-run", help="Do not write to GitLab or push.")
 OutDirOpt = typer.Option(None, "--output-dir", "-o", help="Artifacts directory (default mrsentry-out).")
 FailOnOpt = typer.Option(None, "--fail-on", help="Exit 1 if a finding/vuln >= severity "
@@ -291,15 +294,16 @@ def _ecr_extra(image, region, min_severity, on_stale, max_age) -> dict:
 def scan(config: str | None = ConfigOpt, image: str | None = ImageOpt, region: str | None = RegionOpt,
          min_severity: str | None = MinSevOpt, on_stale: str | None = OnStaleOpt,
          freshness_max_age: str | None = MaxAgeOpt, repo_path: str | None = RepoPathOpt,
-         output_dir: str | None = OutDirOpt, fail_on: str | None = FailOnOpt, verbose: bool = VerboseOpt) -> None:
-    """Pull High/Critical ECR findings (scan-mode aware) and map them to code dependencies."""
+         scan_report: str | None = ScanReportOpt, output_dir: str | None = OutDirOpt,
+         fail_on: str | None = FailOnOpt, verbose: bool = VerboseOpt) -> None:
+    """Pull High/Critical ECR findings (scan-mode aware), or read a report file, and map them to code dependencies."""
     def go() -> int:
         s = _settings(config, _overrides(out_dir=output_dir, fail_on=fail_on,
                                          extra=_ecr_extra(image, region, min_severity, on_stale, freshness_max_age)),
                       verbose)
         from .flows import scan_flow
 
-        res = scan_flow(s, repo_path=repo_path or ".")
+        res = scan_flow(s, repo_path=repo_path or ".", scan_report=scan_report)
         typer.echo(res.scan.to_markdown())
         return _print_flow(res)
     _run(go)
@@ -314,8 +318,7 @@ def fix(config: str | None = ConfigOpt, image: str | None = ImageOpt,
         allow_major: bool | None = typer.Option(None, "--allow-major/--no-allow-major"),
         llm_repair: bool | None = typer.Option(None, "--llm-repair/--no-llm-repair"),
         draft: bool | None = typer.Option(None, "--draft/--no-draft"),
-        scan_report: str | None = typer.Option(None, "--scan-report", help="Use a previous mrsentry-report.json "
-                                               "instead of querying ECR (used by the generated child fix job)."),
+        scan_report: str | None = ScanReportOpt,
         repo_path: str | None = RepoPathOpt, dry_run: bool | None = DryRunOpt, output_dir: str | None = OutDirOpt,
         model: str | None = ModelOpt, verbose: bool = VerboseOpt) -> None:
     """Fix vulnerable dependencies: open a new MR or push into an existing MR."""
