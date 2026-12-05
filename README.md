@@ -259,7 +259,22 @@ Teams configure ECR differently, so mrsentry reads the **effective** configurati
    - `existing-mr`: a fast-forward commit on the MR source branch (no force push), after a head-SHA check. Fork MRs get the patch as a comment. If the source branch is protected, a fix MR targeting it is opened instead.
    - Commits carry a `Mrsentry-Fix: <fingerprint>` trailer, which is the loop guard.
 
-## Using another scanner (OSV-Scanner, Trivy, Grype)
+## Scanning source dependencies with OSV-Scanner (built in)
+
+```bash
+mrsentry tools install osv-scanner        # optional: --source-scan installs it on first use
+mrsentry scan --source-scan --repo-path .
+mrsentry fix  --source-scan --mode new-mr
+```
+
+`--source-scan` runs [OSV-Scanner](https://google.github.io/osv-scanner/) over the checkout (lockfiles, manifests, SBOMs)
+and feeds the findings to the same fixer as ECR findings. No ECR image or AWS access is needed. The download is a pinned
+release whose sha256 is hard-coded in mrsentry, so a swapped asset is rejected; it lands in `~/.cache/mrsentry/bin`
+(`MRSENTRY_BIN_DIR`). A system `osv-scanner` on `PATH` is used first. Set `MRSENTRY_NO_AUTO_INSTALL=1` to forbid the
+download (the `full` Docker image already contains it). OSV-Scanner sends package names and versions, not source code,
+to api.osv.dev. Gradle projects need a `gradle.lockfile` (turn on dependency locking).
+
+## Using a report from another scanner (OSV-Scanner, Trivy, Grype)
 
 `mrsentry scan` and `mrsentry fix` accept `--scan-report <file>` (or `MRSENTRY_SCAN_REPORT`) instead of querying ECR. The
 format is detected from the JSON. Supported: **OSV-Scanner** (`osv-scanner scan --format json`), **Trivy**

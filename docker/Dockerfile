@@ -42,5 +42,14 @@ RUN curl -fsSL -o /tmp/gradle.zip https://services.gradle.org/distributions/grad
 RUN case "$(dpkg --print-architecture)" in amd64) T=64bit;; arm64) T=ARM64;; *) echo "unsupported arch"; exit 1;; esac \
  && curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-${T}.tar.gz" \
       | tar -xz -C /usr/local/bin trivy && trivy --version
+# OSV-Scanner (source/lockfile scanning for `mrsentry scan --source-scan`). Hashes are for v2.7.1; update with the version
+# (src/mrsentry/scanners.py pins the same values).
+ARG OSV_SCANNER_VERSION=2.7.1
+RUN case "$(dpkg --print-architecture)" in \
+      amd64) A=amd64; H=fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8;; \
+      arm64) A=arm64; H=983d22fbad9724514e3fcc6acc83b5fa64c5ffa6b0d9f510028f22c1b223ff81;; \
+      *) echo "unsupported arch"; exit 1;; esac \
+ && curl -fsSL -o /usr/local/bin/osv-scanner "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_${A}" \
+ && echo "${H}  /usr/local/bin/osv-scanner" | sha256sum -c - && chmod +x /usr/local/bin/osv-scanner && osv-scanner --version
 RUN pip install poetry uv && node -v && pnpm -v && yarn -v && poetry --version && uv --version
 ENV JAVA_HOME=/usr/lib/jvm/default-java

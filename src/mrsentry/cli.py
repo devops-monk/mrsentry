@@ -27,11 +27,13 @@ app = typer.Typer(add_completion=False, no_args_is_help=True, rich_markup_mode=N
 config_app = typer.Typer(no_args_is_help=True, help="Inspect and document configuration.")
 run_app = typer.Typer(no_args_is_help=True, help="Orchestrated pipeline flows.")
 ecr_app = typer.Typer(no_args_is_help=True, help="ECR helpers.")
+tools_app = typer.Typer(no_args_is_help=True, help="Install scanners that mrsentry can use.")
 guidelines_app = typer.Typer(no_args_is_help=True, help="Team guideline packs.")
 hook_app = typer.Typer(no_args_is_help=True, help="Git hooks that run a local review before you push or commit.")
 app.add_typer(config_app, name="config")
 app.add_typer(run_app, name="run")
 app.add_typer(ecr_app, name="ecr")
+app.add_typer(tools_app, name="tools")
 app.add_typer(guidelines_app, name="guidelines")
 app.add_typer(hook_app, name="hook")
 
@@ -44,6 +46,9 @@ ProjectOpt = typer.Option(None, "--project", "-p", help="Project id or path (env
 MrOpt = typer.Option(None, "--mr", "-m", help="MR IID (env: CI_MERGE_REQUEST_IID).")
 GitlabUrlOpt = typer.Option(None, "--gitlab-url", help="GitLab base URL (env: CI_SERVER_URL).")
 RepoPathOpt = typer.Option(None, "--repo-path", help="Use this local checkout instead of cloning.")
+SourceScanOpt = typer.Option(False, "--source-scan", help="Scan the checked-out repository with OSV-Scanner "
+                             "(lockfiles and manifests) instead of querying ECR. Installs a pinned, checksum-verified "
+                             "OSV-Scanner on first use.")
 ScanReportOpt = typer.Option(None, "--scan-report", envvar="MRSENTRY_SCAN_REPORT",
                              help="Read findings from a JSON report instead of querying ECR: OSV-Scanner, Trivy, "
                                   "Grype, or a previous mrsentry-report.json (format is auto-detected).")
@@ -294,8 +299,8 @@ def _ecr_extra(image, region, min_severity, on_stale, max_age) -> dict:
 def scan(config: str | None = ConfigOpt, image: str | None = ImageOpt, region: str | None = RegionOpt,
          min_severity: str | None = MinSevOpt, on_stale: str | None = OnStaleOpt,
          freshness_max_age: str | None = MaxAgeOpt, repo_path: str | None = RepoPathOpt,
-         scan_report: str | None = ScanReportOpt, output_dir: str | None = OutDirOpt,
-         fail_on: str | None = FailOnOpt, verbose: bool = VerboseOpt) -> None:
+         scan_report: str | None = ScanReportOpt, source_scan: bool = SourceScanOpt,
+         output_dir: str | None = OutDirOpt, fail_on: str | None = FailOnOpt, verbose: bool = VerboseOpt) -> None:
     """Pull High/Critical ECR findings (scan-mode aware), or read a report file, and map them to code dependencies."""
     def go() -> int:
         s = _settings(config, _overrides(out_dir=output_dir, fail_on=fail_on,
@@ -303,7 +308,7 @@ def scan(config: str | None = ConfigOpt, image: str | None = ImageOpt, region: s
                       verbose)
         from .flows import scan_flow
 
-        res = scan_flow(s, repo_path=repo_path or ".", scan_report=scan_report)
+        res = scan_flow(s, repo_path=repo_path or ".", scan_report=scan_report, source_scan=source_scan)
         typer.echo(res.scan.to_markdown())
         return _print_flow(res)
     _run(go)
@@ -318,7 +323,7 @@ def fix(config: str | None = ConfigOpt, image: str | None = ImageOpt,
         allow_major: bool | None = typer.Option(None, "--allow-major/--no-allow-major"),
         llm_repair: bool | None = typer.Option(None, "--llm-repair/--no-llm-repair"),
         draft: bool | None = typer.Option(None, "--draft/--no-draft"),
-        scan_report: str | None = ScanReportOpt,
+        scan_report: str | None = ScanReportOpt, source_scan: bool = SourceScanOpt,
         repo_path: str | None = RepoPathOpt, dry_run: bool | None = DryRunOpt, output_dir: str | None = OutDirOpt,
         model: str | None = ModelOpt, verbose: bool = VerboseOpt) -> None:
     """Fix vulnerable dependencies: open a new MR or push into an existing MR."""
@@ -330,7 +335,7 @@ def fix(config: str | None = ConfigOpt, image: str | None = ImageOpt,
                                          dry_run=dry_run, out_dir=output_dir, extra=extra), verbose, model)
         from .flows import fix_flow
 
-        return _print_flow(fix_flow(s, repo_path=repo_path, scan_report=scan_report))
+        return _print_flow(fix_flow(s, repo_path=repo_path, scan_report=scan_report, source_scan=source_scan))
     _run(go)
 
 
@@ -372,6 +377,23 @@ def run_scheduled(config: str | None = ConfigOpt, image: str | None = ImageOpt, 
         from .flows import run_scheduled_flow
 
         return _print_flow(run_scheduled_flow(s, repo_path=repo_path))
+    _run(go)
+
+
+@tools_app.command("install")
+def tools_install(tool: str = typer.Argument("osv-scanner", help="Currently: osv-scanner."),
+                  force: bool = typer.Option(False, "--force", help="Re-download even if already installed."),
+                  verbose: bool = VerboseOpt) -> None:
+    """Download a pinned, checksum-verified scanner into ~/.cache/mrsentry/bin ($MRSENTRY_BIN_DIR)."""
+    def go() -> int:
+        from .errors import ConfigError
+        from .scanners import OSV_VERSION, install_osv
+
+        if tool != "osv-scanner":
+            raise ConfigError(f"unknown tool {tool!r}; available: osv-scanner")
+        path = install_osv(force=force)
+        typer.echo(f"osv-scanner {OSV_VERSION} installed at {path}")
+        return 0
     _run(go)
 
 

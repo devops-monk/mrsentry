@@ -165,7 +165,12 @@ def load_external_report(path: str | Path, *, name: str = "", root: Path | None 
         done = datetime.fromtimestamp(p.stat().st_mtime, UTC)
     except OSError:
         done = None
+    return result_from(kind, vulns, label=p.name, name=name, done=done)
+
+
+def result_from(kind: str, vulns: list[Vulnerability], *, label: str, name: str = "",
+                done: datetime | None = None) -> ScanResult:
     repo = re.sub(r"[^A-Za-z0-9._/-]+", "-", name).strip("-") or "source"
-    return ScanResult(image_uri=f"{kind} report: {p.name}", repository=repo, tag="", digest="",
-                      profile=ScanProfile(), source=kind, scan_completed_at=done, status="imported",
-                      vulnerabilities=vulns)
+    return ScanResult(image_uri=f"{kind} report: {label}", repository=repo, tag="", digest="",
+                      profile=ScanProfile(), source=kind, scan_completed_at=done or datetime.now(UTC),
+                      status="imported", vulnerabilities=vulns)

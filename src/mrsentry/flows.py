@@ -338,11 +338,32 @@ def load_scan_report(path: str | Path, s: Settings | None = None, root: Path | N
     return ScanResult.from_json(scan_json)
 
 
-def scan_and_map(s: Settings, repo_root: Path | None, image: str | None = None, scan_report: str | None = None):
-    """Run the ECR scan (or load a report) and map findings to code dependencies."""
+def source_scan(s: Settings, repo_root: Path):
+    """Scan the checkout with OSV-Scanner (installing the pinned build if needed) and apply the ecr.* filters."""
+    from .ecr import filter_findings
+    from .ecr.importers import parse_osv, result_from
+    from .scanners import osv_source_scan
+
+    data = osv_source_scan(repo_root)
+    name = os.environ.get("CI_PROJECT_NAME", "") or repo_root.name
+    scan = result_from("osv", parse_osv(data, repo_root), label="source scan", name=name)
+    filter_findings(scan, s.ecr)
+    return scan
+
+
+def scan_and_map(s: Settings, repo_root: Path | None, image: str | None = None, scan_report: str | None = None,
+                 use_source_scan: bool = False):
+    """Run the ECR scan, scan the source with OSV-Scanner, or load a report; map findings to code dependencies."""
     from .deps import discover, map_vulnerabilities
 
-    scan = load_scan_report(scan_report, s, repo_root) if scan_report else ecr_scanner(s).scan(image or s.ecr.image)
+    if use_source_scan:
+        if repo_root is None:
+            raise ConfigError("--source-scan needs a repository checkout (--repo-path)")
+        scan = source_scan(s, repo_root)
+    elif scan_report:
+        scan = load_scan_report(scan_report, s, repo_root)
+    else:
+        scan = ecr_scanner(s).scan(image or s.ecr.image)
     if repo_root is not None:
         graphs, notes = discover(repo_root, env_keep=set(s.fix.build_env_passthrough))
         scan.mapping = map_vulnerabilities(scan.vulnerabilities, graphs, allow_major=s.fix.allow_major_upgrades)
@@ -351,11 +372,11 @@ def scan_and_map(s: Settings, repo_root: Path | None, image: str | None = None, 
 
 
 def scan_flow(s: Settings, *, repo_path: str | None = None, image: str | None = None,
-              scan_report: str | None = None) -> FlowResult:
+              scan_report: str | None = None, source_scan: bool = False) -> FlowResult:
     """Standalone scan: report only (optionally against a local checkout for dependency mapping)."""
     res = FlowResult()
     root = Path(repo_path).resolve() if repo_path else None
-    scan = scan_and_map(s, root, image, scan_report)
+    scan = scan_and_map(s, root, image, scan_report, source_scan)
     res.scan = scan
     md = scan.to_markdown()
     res.artifacts = write_artifacts(s.output.dir, s.output.formats, scan=scan.to_json(), overview_md=md,
@@ -366,7 +387,7 @@ def scan_flow(s: Settings, *, repo_path: str | None = None, image: str | None = 
 
 
 def fix_flow(s: Settings, *, mode: str | None = None, repo_path: str | None = None,
-             image: str | None = None, scan_report: str | None = None) -> FlowResult:
+             image: str | None = None, scan_report: str | None = None, source_scan: bool = False) -> FlowResult:
     from .fix import run_fix
     from .fix.deliver import deliver_existing_mr, deliver_new_mr
 
@@ -397,7 +418,7 @@ def fix_flow(s: Settings, *, mode: str | None = None, repo_path: str | None = No
             from .errors import GitError
 
             raise GitError("working tree is not clean; refusing to build a fix on top of local changes")
-        scan = scan_and_map(s, repo.path, image, scan_report)
+        scan = scan_and_map(s, repo.path, image, scan_report, source_scan)
         res.scan = scan
         if mode == "existing-mr" and head_is_bot_fix(repo):
             from .fix import fix_fingerprint

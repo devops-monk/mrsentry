@@ -9,7 +9,7 @@ from collections.abc import Callable
 from .config import Settings
 
 TOOLS = ["git", "rg", "java", "mvn", "gradle", "node", "npm", "pnpm", "yarn", "python3", "pip", "poetry",
-         "uv", "trivy", "grype", "docker"]
+         "uv", "trivy", "grype", "osv-scanner", "docker"]
 
 
 def run_doctor(s: Settings, *, offline: bool, llm_check: bool, echo: Callable[[str], None]) -> bool:
@@ -24,7 +24,12 @@ def run_doctor(s: Settings, *, offline: bool, llm_check: bool, echo: Callable[[s
 
     res(True, "configuration", "loaded")
     for t in TOOLS:
-        path = shutil.which(t)
+        if t == "osv-scanner":
+            from .scanners import find_osv
+
+            path = find_osv()
+        else:
+            path = shutil.which(t)
         detail = path or "not found"
         if path and t in ("git", "java", "node", "mvn"):
             try:

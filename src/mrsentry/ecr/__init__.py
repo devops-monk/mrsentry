@@ -133,8 +133,11 @@ class ScanResult:
 
     def summary_line(self) -> str:
         c = self.counts()
-        return (f"scan: {self.repository}:{self.tag or self.digest[:19]} [{self.profile.describe()}; source "
-                f"{self.source}{'; STALE' if self.stale else ''}] critical={c['critical']} high={c['high']} "
+        what = (self.repository if self.status == "imported"
+                else f"{self.repository}:{self.tag or self.digest[:19]}")
+        how = (f"source {self.source}" if self.status == "imported"
+               else f"{self.profile.describe()}; source {self.source}")
+        return (f"scan: {what} [{how}{'; STALE' if self.stale else ''}] critical={c['critical']} high={c['high']} "
                 f"fixable={self.fixable_count()}")
 
     def dotenv(self) -> dict[str, Any]:
