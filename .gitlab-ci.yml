@@ -21,6 +21,7 @@ lint:
   stage: lint
   script:
     - ruff check src tests
+    - mypy src
     - mrsentry config docs --readme README.md --check   # README parameter reference must be up to date
 
 test:debian-py3.11:
