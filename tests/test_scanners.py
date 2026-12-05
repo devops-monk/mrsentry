@@ -108,3 +108,24 @@ def test_source_scan_flow_filters_and_maps_to_the_repo(monkeypatch, tmp_path):
 def test_source_scan_needs_a_checkout():
     with pytest.raises(Exception, match="checkout"):
         flows.scan_and_map(Settings.model_validate({}), None, use_source_scan=True)
+
+
+def test_source_scan_names_the_result_after_the_gitlab_project_not_the_temp_clone(monkeypatch, tmp_path):
+    monkeypatch.delenv("CI_PROJECT_NAME", raising=False)
+    monkeypatch.setattr(scanners, "osv_source_scan", lambda root, **kw: {"results": []})
+    s = Settings.model_validate({"gitlab": {"project": "group/sub/my-service"}})
+    assert flows.source_scan(s, tmp_path / "mrsentry-abc123").repository == "my-service"
+
+
+def test_fix_mr_heading_says_dependency_for_source_scans():
+    from mrsentry.ecr import ScanProfile, ScanResult
+    from mrsentry.fix import FixResult
+    from mrsentry.fix.deliver import mr_description
+
+    def scan(status):
+        return ScanResult(image_uri="x", repository="svc", tag="t", digest="", profile=ScanProfile(), source="osv",
+                          status=status)
+
+    head = lambda st: mr_description(FixResult(), scan(st)).splitlines()[0]  # noqa: E731
+    assert head("imported").endswith("dependency vulnerability fix")
+    assert head("COMPLETE").endswith("container vulnerability fix")

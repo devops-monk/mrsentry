@@ -147,3 +147,36 @@ def test_lock_failure_raises(tmp_path, monkeypatch):
     (tmp_path / "package.json").write_text('{"dependencies": {}}')
     with pytest.raises(Exception, match="E401"):
         editors.edit_node(Path(tmp_path), "npm", [Change("a", "1", "2", "pin", ["C"])], set())
+
+
+# ---- Gradle dependency locking -------------------------------------------------------------------------------
+def test_gradle_lockfile_is_regenerated_for_a_locked_project(tmp_path, ok_run):
+    (tmp_path / "settings.gradle").write_text("rootProject.name = 'x'\n")
+    (tmp_path / "gradle.lockfile").write_text("org.slf4j:slf4j-api:1.7.30=compileClasspath\nempty=\n")
+    files = editors.regenerate_gradle_locks(tmp_path, tmp_path, set())
+    assert files == [tmp_path / "gradle.lockfile"]
+    assert ok_run == [(["gradle", "-q", "--console=plain", "--write-locks", "dependencies"], tmp_path)]
+
+
+def test_gradle_wrapper_and_subproject_task(tmp_path, ok_run):
+    (tmp_path / "settings.gradle").write_text("include 'app'\n")
+    (tmp_path / "gradlew").write_text("#!/bin/sh\n")
+    sub = tmp_path / "app"
+    sub.mkdir()
+    (sub / "gradle.lockfile").write_text("empty=\n")
+    editors.regenerate_gradle_locks(tmp_path, sub, set())
+    assert ok_run == [(["./gradlew", "-q", "--console=plain", "--write-locks", ":app:dependencies"], tmp_path)]
+
+
+def test_no_lockfile_means_no_gradle_run(tmp_path, ok_run):
+    (tmp_path / "build.gradle").write_text("dependencies {}\n")
+    assert editors.regenerate_gradle_locks(tmp_path, tmp_path, set()) == []
+    assert ok_run == []
+
+
+def test_failed_lock_regeneration_is_an_error_not_a_silent_skip(tmp_path, monkeypatch):
+    (tmp_path / "gradle.lockfile").write_text("empty=\n")
+    monkeypatch.setattr(editors, "run", lambda cmd, cwd, env_keep, timeout=1200:
+                        subprocess.CompletedProcess(cmd, 1, "", "Could not resolve"))
+    with pytest.raises(editors.FixError, match="write-locks"):
+        editors.regenerate_gradle_locks(tmp_path, tmp_path, set())

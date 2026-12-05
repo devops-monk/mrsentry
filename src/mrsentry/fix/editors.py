@@ -324,6 +324,27 @@ def edit_gradle(build_file: Path, changes: list[Change], repo_root: Path) -> lis
     return [str(p) for p in touched]
 
 
+def regenerate_gradle_locks(root: Path, project_dir: Path, env_keep: set[str]) -> list[Path]:
+    """If the project uses Gradle dependency locking (a `gradle.lockfile` next to its build file), rewrite the lock
+    state after a version change. Without this the build fails: the resolved version no longer matches the lock."""
+    lock = project_dir / "gradle.lockfile"
+    if not lock.is_file():
+        return []
+    build_root = project_dir
+    for d in (project_dir, *project_dir.parents):
+        if any((d / n).exists() for n in ("settings.gradle", "settings.gradle.kts")):
+            build_root = d
+            break
+        if d == root:
+            break
+    rel = project_dir.relative_to(build_root).as_posix()
+    task = (":" + rel.replace("/", ":") + ":dependencies") if rel != "." else "dependencies"
+    exe = "./gradlew" if (build_root / "gradlew").exists() else "gradle"
+    _must(run([exe, "-q", "--console=plain", "--write-locks", task], build_root, env_keep),
+          f"{exe} --write-locks {task}")
+    return [lock]
+
+
 def _catalog_bump(text: str, group: str, artifact: str, version: str) -> tuple[str, bool]:
     # module = "g:a", version.ref = "x"   |   "g:a:1.2"   |   group = "g", name = "a", version = "1.2"
     m = re.search(rf"""^\s*[\w.-]+\s*=\s*\{{[^}}]*module\s*=\s*"{re.escape(group)}:{re.escape(artifact)}"[^}}]*"""

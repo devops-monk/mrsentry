@@ -345,7 +345,8 @@ def source_scan(s: Settings, repo_root: Path):
     from .scanners import osv_source_scan
 
     data = osv_source_scan(repo_root)
-    name = os.environ.get("CI_PROJECT_NAME", "") or repo_root.name
+    name = (os.environ.get("CI_PROJECT_NAME", "") or (s.gitlab.project or "").rstrip("/").rsplit("/", 1)[-1]
+            or repo_root.name)
     scan = result_from("osv", parse_osv(data, repo_root), label="source scan", name=name)
     filter_findings(scan, s.ecr)
     return scan

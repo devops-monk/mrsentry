@@ -131,6 +131,7 @@ def apply_group(root: Path, grp: PlannedGroup, env_keep: set[str]) -> list[str]:
         files = editors.edit_maven_pom(root / g.manifest, grp.changes)
     elif g.manager == "gradle":
         files = editors.edit_gradle(root / g.manifest, grp.changes, root)
+        files += [str(f) for f in editors.regenerate_gradle_locks(root, project, env_keep)]
     else:
         raise FixError(f"unsupported manager {g.manager}")
     return [str(Path(f).resolve().relative_to(root.resolve())) for f in files]

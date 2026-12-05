@@ -242,7 +242,7 @@ Teams configure ECR differently, so mrsentry reads the **effective** configurati
 | Ecosystem | Direct dependency | Transitive dependency | Lockfile regenerated with |
 |---|---|---|---|
 | Maven | literal `<version>` or `${property}` | `<dependencyManagement>` entry (overrides parent/BOM) | — (resolved by `mvn dependency:tree` during verification) |
-| Gradle | literal coordinates or `libs.versions.toml` | `dependencies { constraints { … because("CVE…") } }` | — |
+| Gradle | literal coordinates or `libs.versions.toml` | `dependencies { constraints { … because("CVE…") } }` | `gradle dependencies --write-locks` when the project has a `gradle.lockfile` |
 | npm | `package.json` range, keeping the operator | `overrides` | `npm install --package-lock-only` |
 | yarn | ″ | `resolutions` | `yarn install` (v1) / `--mode update-lockfile` (berry) |
 | pnpm | ″ | `pnpm.overrides` | `pnpm install --lockfile-only` |
