@@ -154,3 +154,22 @@ def test_requirements_check_renders_and_missing_jira_is_explained():
     issues, notes = linked_issues(IssuesConfig(gitlab=False), GL(), 1,
                                   {"iid": 1, "title": "SCRUM-5 orders", "source_branch": "x"}, jira=None)
     assert issues == [] and any("SCRUM-5" in n and "not configured" in n for n in notes)
+
+
+def test_requirements_fallback_call(monkeypatch):
+    from mrsentry.review.engine import ReviewEngine
+    from mrsentry.review.schema import RequirementCheck, RequirementList
+
+    class FakeLLM:
+        def structured(self, role, messages, model, **kw):
+            assert model is RequirementList
+            return RequirementList(requirements=[RequirementCheck(requirement="Cancel", status="missing")])
+
+    eng = ReviewEngine.__new__(ReviewEngine)
+    eng.llm = FakeLLM()
+
+    class R:
+        findings: list = []
+
+    got = eng._requirements([], [], R(), "SCRUM-5", "SCRUM-5 ticket")
+    assert got[0].status == "missing"

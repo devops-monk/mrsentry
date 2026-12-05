@@ -86,6 +86,12 @@ class RequirementCheck(BaseModel):
     evidence: str = Field("", description="Where in the change (file or area), or why it is missing. One sentence.")
 
 
+class RequirementList(BaseModel):
+    requirements: list[RequirementCheck] = Field(
+        default_factory=list, description="Every requirement or acceptance criterion in the ticket(s), at most 8, "
+        "each with a status and evidence.")
+
+
 class ReviewerGuide(BaseModel):
     key_changes: list[GuideChange] = Field(default_factory=list, description="2-6 logical changes, most important "
                                            "first. Group related files.")
