@@ -1,0 +1,310 @@
+{% extends "doc.html" %}
+{% from "partials/c4.html" import c4_defs, c4_box, c4_rel, c4_zone %}
+{% from "partials/sequence.html" import sequence %}
+{% block title %}Architecture · mrsentry{% endblock %}
+{% block description %}How mrsentry is built: C4 context, container and component diagrams, and a sequence diagram for each use case (MR review, vulnerability fix, scheduled fix, source scan, replies, local review, evals).{% endblock %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+<h1>Architecture</h1>
+<p class="lead">mrsentry is one Python program that runs as jobs in your own pipelines. There is no mrsentry server. It talks to GitLab, to the LLM provider you choose, and to the vulnerability sources you enable. This page shows the structure at three zoom levels (C4), then walks through each use case as a sequence diagram.</p>
+
+<div class="pair">
+  <a class="pipe-card" href="#c4">
+    <span class="kick">Structure</span>
+    <h3>C4 diagrams</h3>
+    <p>Who and what mrsentry talks to, what runs where, and what is inside the program.</p>
+    <div class="mini-steps"><span>Context</span><span>Containers</span><span>Components</span></div>
+  </a>
+  <a class="pipe-card sched" href="#sequences">
+    <span class="kick">Behaviour</span>
+    <h3>Sequence diagrams</h3>
+    <p>The order of calls for seven use cases, with the model calls marked in purple.</p>
+    <div class="mini-steps"><span>Review</span><span>Fix</span><span>Nightly</span><span>Source scan</span><span>Replies</span><span>Local</span><span>Evals</span></div>
+  </a>
+</div>
+
+<h2 id="principles" class="plain">Design rules that shape everything</h2>
+<ul>
+  <li><b>Runs in your CI.</b> Review and fix are CI jobs. Nothing is hosted, so there is no extra service to secure or operate.</li>
+  <li><b>State lives in GitLab.</b> What was reviewed last time, and which findings were already posted, is stored in a hidden part of the overview note. A re-run picks up where the last one stopped.</li>
+  <li><b>Deterministic first, model second.</b> Secret detection and your pattern rules run before any model call. The model's findings must quote the real line or they are dropped.</li>
+  <li><b>Read-only agent, sandboxed repair.</b> The reviewer can only read the repository. Build and test commands that the repair step runs are confined to the checkout.</li>
+  <li><b>One engine, several doors.</b> The CI job, the git hook, the MCP server and the eval harness all call the same review engine.</li>
+</ul>
+
+<h2 id="c4" class="plain">C4 diagrams</h2>
+<p class="section-intro">The <a href="https://c4model.com">C4 model</a> describes software at four zoom levels. The first three are shown here; the fourth (code) is the source itself.</p>
+
+<h3 id="c4-context">Level 1: System context</h3>
+<p>mrsentry sits between the people who change code and the systems that hold the code, the findings and the fixes.</p>
+<figure class="diagram wide-fig">
+<svg viewBox="0 0 1100 580" role="img" aria-labelledby="c1-t" xmlns="http://www.w3.org/2000/svg" style="font-family:var(--font)">
+  <title id="c1-t">System context: developers and platform engineers use mrsentry, which talks to GitLab, an LLM provider, vulnerability sources, package registries and chat or issue trackers</title>
+  {{ c4_defs("c1") }}
+  {{ c4_rel("c1", 260, 75, 830, 75, "Pushes code and replies to comments", 545, 66) }}
+  {{ c4_rel("c1", 640, 225, 850, 140, "Reads MRs, posts review, opens fix MRs", 735, 168) }}
+  {{ c4_rel("c1", 700, 285, 830, 238, "Code and tool results", 770, 270) }}
+  {{ c4_rel("c1", 700, 330, 830, 355, "Reads findings", 770, 330) }}
+  {{ c4_rel("c1", 660, 375, 850, 450, "Versions, builds", 770, 440) }}
+  {{ c4_rel("c1", 550, 375, 550, 445, "Alerts and context", 550, 414) }}
+  {{ c4_rel("c1", 215, 130, 400, 250, "Reads the review", 270, 190) }}
+  {{ c4_rel("c1", 230, 455, 420, 375, "Sets rules, approves fixes", 285, 436) }}
+  {{ c4_box(40, 40, 220, 90, "person", "Developer", "", ["Opens merge requests,", "answers review comments"]) }}
+  {{ c4_box(40, 455, 220, 90, "person", "Platform engineer", "", ["Owns pipelines, rules and", "vulnerability fix MRs"]) }}
+  {{ c4_box(400, 225, 300, 150, "system", "mrsentry", "Software system", ["Reviews merge requests, scans", "for vulnerabilities and opens", "verified fix MRs. Runs as", "jobs in your CI."]) }}
+  {{ c4_box(830, 40, 240, 100, "ext", "GitLab", "Existing system", ["Merge requests, repository,", "CI pipelines, CI variables"]) }}
+  {{ c4_box(830, 175, 240, 100, "ext", "LLM provider", "External service", ["Bedrock, Azure OpenAI, Anthropic,", "OpenAI, Z.ai GLM or a local model"]) }}
+  {{ c4_box(830, 310, 240, 100, "ext", "Vulnerability sources", "External tools", ["AWS ECR and Inspector,", "OSV-Scanner, Trivy, Grype"]) }}
+  {{ c4_box(830, 445, 240, 100, "ext", "Package registries", "External services", ["Maven Central, npm, PyPI,", "and your private mirrors"]) }}
+  {{ c4_box(400, 445, 300, 100, "ext", "Chat and issue trackers", "External services", ["Slack, Teams, webhooks;", "Jira and GitLab issues as context"]) }}
+</svg>
+<figcaption>Level 1. Blue is mrsentry, purple is a person, gray is an existing system outside mrsentry.</figcaption>
+</figure>
+
+<h3 id="c4-containers">Level 2: Containers</h3>
+<p>"Container" here means something that runs or stores data. mrsentry is one installable program, started in four ways. Two small data stores keep the state between runs.</p>
+<figure class="diagram wide-fig">
+<svg viewBox="0 0 1100 610" role="img" aria-labelledby="c2-t" xmlns="http://www.w3.org/2000/svg" style="font-family:var(--font)">
+  <title id="c2-t">Containers: the MR review job, the fix job, the local CLI and the MCP server, backed by rule packs, run artifacts and MR state, talking to LLM provider, GitLab, vulnerability sources and package registries</title>
+  {{ c4_defs("c2") }}
+  {{ c4_zone(230, 50, 610, 500, "mrsentry [software system]") }}
+  {{ c4_rel("c2", 160, 135, 250, 135, "pre-push hook", 205, 124) }}
+  {{ c4_rel("c2", 160, 285, 250, 285, "MCP (stdio)", 205, 274) }}
+  {{ c4_rel("c2", 820, 125, 920, 105, "LLM calls", 870, 106) }}
+  {{ c4_rel("c2", 820, 175, 920, 225, "REST API", 868, 188) }}
+  {{ c4_rel("c2", 820, 268, 920, 256, "REST API", 868, 272) }}
+  {{ c4_rel("c2", 820, 308, 920, 358, "Scan findings", 872, 320) }}
+  {{ c4_rel("c2", 820, 342, 920, 490, "Versions, builds", 872, 430) }}
+  {{ c4_box(10, 90, 150, 90, "person", "Developer", "", ["Pushes code,", "runs it locally"]) }}
+  {{ c4_box(10, 240, 150, 90, "person", "IDE agent", "", ["Claude Code,", "Cursor and similar"]) }}
+  {{ c4_box(250, 90, 240, 120, "container", "Local CLI", "mrsentry review --local", ["Reviews your branch before", "you push. Blocks on findings", "at or above --fail-on."]) }}
+  {{ c4_box(250, 240, 240, 100, "container", "MCP server", "mrsentry mcp · stdio", ["Tools: review, rules.", "Same engine, no GitLab."]) }}
+  {{ c4_box(250, 370, 240, 140, "store", "Rule packs and config", "YAML and Markdown", ["Built-in packs, .mrsentry.yml", "(trusted keys only), REVIEW.md,", "pinned shared packs"]) }}
+  {{ c4_box(540, 90, 280, 120, "container", "MR review job", "Python · mrsentry run mr", ["Loads the MR, checks out its", "head, reviews, then publishes", "comments and the overview."]) }}
+  {{ c4_box(540, 240, 280, 120, "container", "Fix job", "Python · child pipeline", ["Scans, upgrades dependencies,", "verifies the build, then pushes", "or opens the fix MR."]) }}
+  {{ c4_box(540, 390, 135, 120, "store", "Run artifacts", "mrsentry-out/", ["written by every", "job: reports,", "metrics, fix-", "pipeline.yml"]) }}
+  {{ c4_box(685, 390, 135, 120, "store", "MR state", "hidden note data", ["diff hashes, last", "reviewed head,", "findings to", "carry forward"]) }}
+  {{ c4_box(920, 60, 160, 100, "ext", "LLM provider", "", ["Bedrock, Azure, OpenAI,", "Anthropic, GLM, local"]) }}
+  {{ c4_box(920, 190, 160, 100, "ext", "GitLab", "", ["MRs, repo, pipelines,", "CI variables"]) }}
+  {{ c4_box(920, 320, 160, 100, "ext", "Vulnerability sources", "", ["ECR and Inspector,", "OSV-Scanner, Trivy"]) }}
+  {{ c4_box(920, 450, 160, 100, "ext", "Package registries", "", ["Maven, npm, PyPI,", "private mirrors"]) }}
+  <g transform="translate(20 575)" font-size="12" fill="var(--text-2)">
+    <rect width="14" height="14" rx="4" fill="#5e5ce6"/><text x="22" y="12">Person</text>
+    <rect x="100" width="14" height="14" rx="4" fill="#0071e3"/><text x="122" y="12">Runs code</text>
+    <rect x="220" width="14" height="14" rx="6" fill="#1b7f79"/><text x="242" y="12">Stores data</text>
+    <rect x="340" width="14" height="14" rx="4" fill="#6e6e73"/><text x="362" y="12">Outside mrsentry</text>
+  </g>
+</svg>
+<figcaption>Level 2. The review job and the fix job run in your GitLab pipelines. The local CLI and the MCP server run on a developer machine.</figcaption>
+</figure>
+
+<h3 id="c4-components">Level 3: Components</h3>
+<p>Inside the program, command handlers call flows, flows call the review or the scan-and-fix components, and those share four services.</p>
+<figure class="diagram wide-fig">
+<svg viewBox="0 0 1100 640" role="img" aria-labelledby="c3-t" xmlns="http://www.w3.org/2000/svg" style="font-family:var(--font)">
+  <title id="c3-t">Components: CLI and MCP call flows; flows call review components and scan-and-fix components; both use the LLM gateway, GitLab client, sandbox and reports</title>
+  {{ c4_defs("c3") }}
+  {{ c4_zone(10, 10, 1080, 620, "mrsentry program [Python package]") }}
+  {{ c4_rel("c3", 340, 84, 380, 84, "", 360, 84) }}
+  {{ c4_rel("c3", 460, 116, 460, 160, "calls", 482, 142) }}
+  {{ c4_rel("c3", 820, 116, 820, 160, "calls", 842, 142) }}
+  {{ c4_rel("c3", 300, 410, 300, 460, "use", 318, 440) }}
+  {{ c4_rel("c3", 830, 410, 830, 460, "use", 848, 440) }}
+  {{ c4_box(40, 52, 300, 64, "chip", "CLI and MCP server", "cli.py · mcp_server.py", ["commands, hook, tools for IDE agents"]) }}
+  {{ c4_box(380, 52, 680, 64, "chip", "Flows", "flows.py", ["review_flow · run_mr_flow · fix_flow · run_scheduled_flow · local_review_flow"]) }}
+
+  {{ c4_zone(30, 160, 540, 250, "Review") }}
+  {{ c4_box(50, 190, 160, 82, "chip", "Context builder", "context.py · diff.py", ["enclosing code,", "imports, risk order"]) }}
+  {{ c4_box(220, 190, 160, 82, "chip", "Rules and secrets", "guidelines/ · secrets.py", ["pattern rules,", "redaction"]) }}
+  {{ c4_box(390, 190, 160, 82, "chip", "Review engine", "engine.py", ["units, agent tools,", "verify, critic"]) }}
+  {{ c4_box(50, 290, 160, 82, "chip", "Publisher", "publisher.py", ["threads, overview,", "hidden state"]) }}
+  {{ c4_box(220, 290, 160, 82, "chip", "Replies, feedback", "replies.py · feedback.py", ["answer, concede,", "learn from reactions"]) }}
+  {{ c4_box(390, 290, 160, 82, "chip", "Issue context", "issues.py", ["GitLab issues,", "Jira tickets"]) }}
+
+  {{ c4_zone(590, 160, 490, 250, "Scan and fix") }}
+  {{ c4_box(610, 190, 150, 82, "chip", "Scan sources", "ecr/ · scanners.py", ["ECR, OSV-Scanner,", "Trivy, Grype"]) }}
+  {{ c4_box(770, 190, 150, 82, "chip", "Dependency graph", "deps/", ["CVE to the package", "that brings it in"]) }}
+  {{ c4_box(930, 190, 130, 82, "chip", "Fix engine", "fix/__init__.py", ["plan, apply,", "verify, repair"]) }}
+  {{ c4_box(610, 290, 150, 82, "chip", "Editors", "fix/editors.py", ["Maven, Gradle, npm,", "pip and more"]) }}
+  {{ c4_box(770, 290, 150, 82, "chip", "Version rules", "deps/versions.py", ["safe upgrade path,", "major-bump guard"]) }}
+  {{ c4_box(930, 290, 130, 82, "chip", "Delivery", "fix/deliver.py", ["fix MR or push", "to the MR"]) }}
+
+  {{ c4_zone(30, 460, 1050, 160, "Shared services") }}
+  {{ c4_box(50, 495, 230, 100, "chip", "LLM gateway", "llm/client.py", ["LiteLLM profiles, retries, spend", "limit, progress, JSON fallback"]) }}
+  {{ c4_box(300, 495, 230, 100, "chip", "GitLab client", "gitlab/client.py", ["REST calls, pagination,", "dry-run, token in header"]) }}
+  {{ c4_box(550, 495, 230, 100, "chip", "Sandbox", "tools/isolation.py", ["bubblewrap: no network by", "default, writes only in checkout"]) }}
+  {{ c4_box(800, 495, 260, 100, "chip", "Reports and metrics", "report/ · metrics.py · notify.py", ["Markdown, JSON, code-quality,", "metrics file, Slack or Teams"]) }}
+</svg>
+<figcaption>Level 3. Review and Scan and fix are independent; either can run without the other.</figcaption>
+</figure>
+
+<h2 id="sequences" class="plain">Sequence diagrams by use case</h2>
+<p class="section-intro">Calls to the model are purple. Everything else is deterministic code. Numbers give the order.</p>
+
+<h3 id="seq-review">1. Review a merge request</h3>
+<p>Runs when a push lands on a merge request. This is the main path; <a href="how-it-works.html">How it works</a> has the step-by-step version.</p>
+<figure class="diagram wide-fig">
+{{ sequence("s1", "Sequence: a push triggers the review job, which loads the MR, reviews it with the model, verifies and publishes comments", [
+  ("dev", "Developer", ""), ("gl", "GitLab", ""), ("job", "mrsentry job", "MR pipeline"), ("llm", "LLM provider", "")],
+  [("dev", "gl", "Pushes commits to the MR", ""),
+   ("gl", "job", "Starts the MR pipeline job", ""),
+   ("job", "gl", "Loads MR, diffs, threads, state", ""),
+   ("gl", "job", "Diffs and hidden state", "ret"),
+   ("job", "job", "Checks out the head, skips unchanged files", "self"),
+   ("job", "job", "Secret scan and pattern rules, no model", "self"),
+   ("job", "llm", "Review unit with read-only tools", "llm"),
+   ("llm", "job", "Findings with quoted evidence", "ret"),
+   ("job", "job", "Drops findings whose quote is not on the line", "self"),
+   ("job", "llm", "Critic pass, then reviewer guide", "llm"),
+   ("job", "gl", "Posts inline threads and overview in one batch", ""),
+   ("gl", "dev", "One notification, comments on the changed lines", "")]) }}
+</figure>
+<ul>
+  <li>Steps 5 and 9 are what keep noise down: unchanged files are skipped, and a finding must quote a line that exists.</li>
+  <li>Risky files (auth, SQL, crypto, command execution) are reviewed first, so a token limit cuts the least important files.</li>
+  <li>Step 11 is idempotent. Findings already posted are matched by fingerprint, and ones that are now fixed are resolved.</li>
+</ul>
+
+<h3 id="seq-fix-mr">2. Scan the image and fix inside the MR</h3>
+<p>Runs when the MR pipeline is given an ECR image (<code>mrsentry run mr --image …</code>). The review comes first, then a child pipeline does the fix.</p>
+<figure class="diagram wide-fig">
+{{ sequence("s2", "Sequence: the review job reads ECR findings, traces them to dependencies, then a child pipeline fixes, verifies and pushes to the MR", [
+  ("ecr", "AWS ECR", "Inspector"), ("job", "Review job", "MR pipeline"), ("gl", "GitLab", ""), ("fix", "Fix job", "child pipeline"), ("llm", "LLM provider", "repair only")],
+  [("job", "ecr", "Reads findings, checks freshness", ""),
+   ("ecr", "job", "High and Critical CVEs", "ret"),
+   ("job", "job", "Traces each CVE to the dependency behind it", "self"),
+   ("job", "gl", "Publishes review and security section", ""),
+   ("job", "job", "Writes fix-pipeline.yml", "self"),
+   ("gl", "fix", "Starts the child pipeline if fixable", ""),
+   ("fix", "fix", "Picks the smallest safe upgrades", "self"),
+   ("fix", "fix", "Edits manifests and lockfiles, builds, tests", "self"),
+   ("fix", "llm", "Repairs a failing build (optional)", "llm"),
+   ("llm", "fix", "Minimal patch", "ret"),
+   ("fix", "gl", "Pushes the fix to the MR branch", "")]) }}
+</figure>
+<ul>
+  <li>The child pipeline is generated at run time. If there is nothing fixable, or the head commit is already an mrsentry fix, it is a no-op, so fix commits never trigger more fixes.</li>
+  <li>Set <code>--fix-when manual</code> to make a person press play before anything is pushed.</li>
+  <li>If verification fails, the fix is still delivered but the MR is marked as needing a human.</li>
+</ul>
+
+<h3 id="seq-scheduled">3. Fix on a schedule</h3>
+<p>Runs from a scheduled pipeline (<code>mrsentry run scheduled</code>). No code review; it opens or updates the fix MR.</p>
+<figure class="diagram wide-fig">
+{{ sequence("s3", "Sequence: a schedule starts the job, which reads the latest scan, fixes, verifies and creates or updates the fix MR", [
+  ("gl", "GitLab", "schedule"), ("job", "mrsentry job", "scheduled pipeline"), ("src", "ECR or OSV", "scan source"), ("llm", "LLM provider", "repair only")],
+  [("gl", "job", "Nightly schedule starts the job", ""),
+   ("job", "gl", "Clones the default branch, finds the fix MR", ""),
+   ("job", "src", "Fetches the latest scan", ""),
+   ("src", "job", "Fixable vulnerabilities", "ret"),
+   ("job", "job", "Groups fixes, upgrades in a safe order", "self"),
+   ("job", "job", "Verifies: build and tests in the sandbox", "self"),
+   ("job", "llm", "Repairs if verification fails", "llm"),
+   ("job", "gl", "Creates or updates the fix MR", "")]) }}
+</figure>
+<ul>
+  <li>A stale scan is not trusted: <code>ecr.on_stale</code> chooses between rescanning, scanning locally with Trivy or Grype, warning, or failing.</li>
+  <li>The fix branch name includes a fingerprint of the fixes and the bot force-pushes its own branch, so the same findings update the existing MR instead of opening a duplicate.</li>
+</ul>
+
+<h3 id="seq-source">4. Fix from a source scan (no container image)</h3>
+<p>For projects without an ECR image. mrsentry runs OSV-Scanner on the checkout, or imports a report you already have (<code>--scan-report</code>).</p>
+<figure class="diagram wide-fig">
+{{ sequence("s4", "Sequence: mrsentry installs and runs OSV-Scanner on the checkout, imports its JSON, edits versions and lockfiles, verifies and opens a fix MR", [
+  ("ci", "CI job", "or a developer"), ("job", "mrsentry", ""), ("osv", "OSV-Scanner", "pinned, free"), ("gl", "GitLab", "")],
+  [("ci", "job", "mrsentry fix --source-scan", ""),
+   ("job", "osv", "Installs the pinned binary if missing, checks sha256", ""),
+   ("job", "osv", "scan source -r --format json", ""),
+   ("osv", "job", "Packages, advisories, fixed versions", "ret"),
+   ("job", "job", "Filters by severity, maps to manifests", "self"),
+   ("job", "job", "Edits versions, regenerates gradle.lockfile", "self"),
+   ("job", "job", "Verifies build and tests", "self"),
+   ("job", "gl", "Opens the dependency fix MR", "")]) }}
+</figure>
+<ul>
+  <li>The binary is downloaded once into a cache and verified against a checksum that is pinned in mrsentry's code.</li>
+  <li>With a Gradle lockfile, regenerating the locks is part of the fix. Without it the build fails with "dependency was locked to version".</li>
+  <li>Trivy, Grype and OSV-Scanner JSON reports are all accepted; the same fixer handles them.</li>
+</ul>
+
+<h3 id="seq-replies">5. Replies and feedback</h3>
+<p>Developers talk back in the finding threads. There is no always-on bot: mrsentry reads the replies on its next run.</p>
+<figure class="diagram wide-fig">
+{{ sequence("s5", "Sequence: a developer replies to a finding; on the next run mrsentry reads the thread, asks the model to judge it against current code, replies or concedes and resolves", [
+  ("dev", "Developer", ""), ("gl", "GitLab", ""), ("job", "mrsentry job", "next MR run"), ("llm", "LLM provider", "")],
+  [("dev", "gl", "Replies in a thread, or reacts with thumbs", ""),
+   ("gl", "job", "Next MR pipeline runs", ""),
+   ("job", "gl", "Reads threads, replies and reactions", ""),
+   ("gl", "job", "Discussions and award emoji", "ret"),
+   ("job", "llm", "Judges the reply against the current code", "llm"),
+   ("llm", "job", "answer, stand or concede", "ret"),
+   ("job", "gl", "Posts the reply; resolves if conceded", ""),
+   ("job", "job", "Conceded comments are not reported again", "self"),
+   ("job", "job", "Reactions feed back as hints for later reviews", "self")]) }}
+</figure>
+<ul>
+  <li>The model is told to judge on technical merit; being asked to concede is not a reason to.</li>
+  <li><code>mrsentry threads</code> can act as a merge gate: it exits non-zero when reviewer threads look unaddressed.</li>
+</ul>
+
+<h3 id="seq-local">6. Review before you push</h3>
+<p>The same engine runs on a laptop, from a git hook or from an IDE agent through MCP. No GitLab is involved.</p>
+<figure class="diagram wide-fig">
+{{ sequence("s6", "Sequence: a push or an IDE agent call starts a local review that diffs against the base, scans, asks the model and returns findings and an exit code", [
+  ("dev", "Developer", "or IDE agent"), ("git", "git hook / MCP", "pre-push"), ("cli", "mrsentry", "local"), ("llm", "LLM provider", "")],
+  [("dev", "git", "git push, or asks the agent to review", ""),
+   ("git", "cli", "review --local, or the MCP review tool", ""),
+   ("cli", "cli", "Diffs against the base branch", "self"),
+   ("cli", "cli", "Secret scan and pattern rules", "self"),
+   ("cli", "llm", "Reviews changed files, read-only tools", "llm"),
+   ("llm", "cli", "Findings", "ret"),
+   ("cli", "git", "Findings and an exit code", "ret"),
+   ("git", "dev", "Push blocked at --fail-on, or allowed", "")]) }}
+</figure>
+<ul>
+  <li>The hook only blocks on findings, never on errors, so a model outage cannot stop a push.</li>
+  <li>Install it with <code>mrsentry hook install</code>; register the MCP server with <code>claude mcp add mrsentry -- mrsentry mcp</code>.</li>
+</ul>
+
+<h3 id="seq-eval">7. Check that a rule or model change helped</h3>
+<p>Evals score the reviewer against cases you wrote. The free job guards your rules; the manual job measures the model.</p>
+<figure class="diagram wide-fig">
+{{ sequence("s7", "Sequence: a rule change triggers a free eval job; a manual eval job runs every case through the real reviewer and reports recall and clean rate", [
+  ("m", "Maintainer", ""), ("ci", "GitLab CI", ""), ("ev", "mrsentry eval", ""), ("llm", "LLM provider", "")],
+  [("m", "ci", "Changes a rule, prompt or model; opens an MR", ""),
+   ("ci", "ev", "Free job on changes under .mrsentry/", ""),
+   ("ev", "ev", "Runs cases a rule or the secret scan decides", "self"),
+   ("ev", "ci", "Passes or fails the pipeline", "ret"),
+   ("m", "ci", "Presses play on the model eval", ""),
+   ("ci", "ev", "Starts the manual eval job", ""),
+   ("ev", "llm", "Runs every case through the reviewer", "llm"),
+   ("llm", "ev", "Findings", "ret"),
+   ("ev", "ci", "Recall, clean rate and token cost", "ret")]) }}
+</figure>
+<ul>
+  <li><b>Recall</b> is how many of the bad snippets were caught. <b>Clean</b> is how many good snippets were left alone.</li>
+  <li><code>--min-recall</code> and <code>--min-clean</code> turn the manual job into a gate once you trust the numbers.</li>
+</ul>
+
+<h2 id="trust" class="plain">What goes where</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Data</th><th>Where it goes</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td>Diffs, enclosing code, files the agent reads</td><td>Your LLM provider</td><td>Secrets are redacted first. Pick a provider that fits your data rules (for example Bedrock in your own account, or a local model).</td></tr>
+    <tr><td>GitLab token and LLM key</td><td>CI variables only</td><td>The token is sent in an HTTP header, never in a URL or a log line.</td></tr>
+    <tr><td>Review state</td><td>Hidden data in the MR overview note</td><td>No database. Deleting the note resets the history for that MR.</td></tr>
+    <tr><td>Reports and metrics</td><td>CI job artifacts (<code>mrsentry-out/</code>)</td><td>Expire with your artifact retention.</td></tr>
+    <tr><td>Build and test commands from repair</td><td>Sandbox (Linux, bubblewrap)</td><td>No network by default, writes only inside the checkout, no access to the runner's home directory.</td></tr>
+    <tr><td>Repo-supplied config</td><td>Trusted keys only</td><td>A <code>.mrsentry.yml</code> in the repo can only set a short list of review, ecr and fix keys. It cannot change the model, the credentials or the build commands.</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="more" class="plain">Go deeper</h2>
+<ul>
+  <li><a href="how-it-works.html">How it works</a>: the review and fix pipelines, step by step.</li>
+  <li><a href="review.html">AI code review</a>: context, tools, verification and rules.</li>
+  <li><a href="fixing.html">Vulnerability fixing</a>: upgrade strategy per ecosystem.</li>
+  <li><a href="security.html">Security model</a>: sandboxing, secret scrubbing and untrusted config.</li>
+  <li><a href="use-cases.html">Use cases</a>: ready-made pipelines for each of the flows above.</li>
+</ul>
+{% endblock %}

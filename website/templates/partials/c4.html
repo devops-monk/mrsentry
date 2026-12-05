@@ -1,0 +1,39 @@
+{#- C4 building blocks for inline SVG diagrams (colours follow the C4 convention and work in light and dark).
+    c4_defs(id)                                   arrowhead marker, call once per <svg>
+    c4_box(x, y, w, h, kind, title, tech, lines)  kind: person | system | container | store | ext | chip
+    c4_rel(id, x1, y1, x2, y2, label, lx, ly)     arrow with a label centred at (lx, ly); lx/ly default to the midpoint
+    c4_zone(x, y, w, h, label)                    dashed boundary -#}
+{% macro c4_defs(id) %}
+<defs><marker id="{{ id }}-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0l10 5-10 5z" fill="var(--text-2)"/></marker></defs>
+{% endmacro %}
+
+{% macro c4_box(x, y, w, h, kind, title, tech, lines) %}
+{% set fills = {"person": "#5e5ce6", "system": "#0066cc", "container": "#0071e3", "store": "#1b7f79", "ext": "#6e6e73"} %}
+<g>
+  {% if kind == "chip" %}
+  <rect x="{{ x }}" y="{{ y }}" width="{{ w }}" height="{{ h }}" rx="10" fill="var(--bg-elev)" stroke="#0071e3" stroke-width="1.4"/>
+  <text x="{{ x + w // 2 }}" y="{{ y + 20 }}" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">{{ title }}</text>
+  {% if tech %}<text x="{{ x + w // 2 }}" y="{{ y + 35 }}" text-anchor="middle" font-size="10.5" font-family="var(--mono)" fill="var(--text-3)">{{ tech }}</text>{% endif %}
+  {% for l in lines %}<text x="{{ x + w // 2 }}" y="{{ y + (52 if tech else 38) + loop.index0 * 14 }}" text-anchor="middle" font-size="11.5" fill="var(--text-2)">{{ l }}</text>{% endfor %}
+  {% else %}
+  {% if kind == "store" %}
+  <rect x="{{ x }}" y="{{ y }}" width="{{ w }}" height="{{ h }}" rx="22" ry="12" fill="{{ fills[kind] }}"/>
+  {% else %}
+  <rect x="{{ x }}" y="{{ y }}" width="{{ w }}" height="{{ h }}" rx="{{ 36 if kind == 'person' else 14 }}" fill="{{ fills[kind] }}"/>
+  {% endif %}
+  <text x="{{ x + w // 2 }}" y="{{ y + 24 }}" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">{{ title }}</text>
+  {% if tech %}<text x="{{ x + w // 2 }}" y="{{ y + 41 }}" text-anchor="middle" font-size="11" fill="#fff" opacity=".8">[{{ tech }}]</text>{% endif %}
+  {% for l in lines %}<text x="{{ x + w // 2 }}" y="{{ y + (62 if tech else 46) + loop.index0 * 15 }}" text-anchor="middle" font-size="12" fill="#fff" opacity=".93">{{ l }}</text>{% endfor %}
+  {% endif %}
+</g>
+{% endmacro %}
+
+{% macro c4_rel(id, x1, y1, x2, y2, label, lx=none, ly=none) %}
+<line x1="{{ x1 }}" y1="{{ y1 }}" x2="{{ x2 }}" y2="{{ y2 }}" stroke="var(--text-2)" stroke-width="1.5" marker-end="url(#{{ id }}-a)"/>
+<text x="{{ lx if lx is not none else (x1 + x2) // 2 }}" y="{{ ly if ly is not none else (y1 + y2) // 2 }}" text-anchor="middle" font-size="11.5" fill="var(--text)" paint-order="stroke" stroke="var(--bg-alt)" stroke-width="6" stroke-linejoin="round">{{ label }}</text>
+{% endmacro %}
+
+{% macro c4_zone(x, y, w, h, label) %}
+<rect x="{{ x }}" y="{{ y }}" width="{{ w }}" height="{{ h }}" rx="18" fill="none" stroke="var(--text-3)" stroke-width="1.4" stroke-dasharray="7 6"/>
+<text x="{{ x + 16 }}" y="{{ y + 24 }}" font-size="13" font-weight="700" fill="var(--text-2)">{{ label }}</text>
+{% endmacro %}

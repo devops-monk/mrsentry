@@ -1,5 +1,5 @@
 // mrsentry website: theme toggle, mobile menu, copy buttons, tabs, heading anchors, scroll reveal,
-// docs search, the "On this page" column and the configuration filter.
+// docs search, the "On this page" column, the configuration filter and enlargeable diagrams.
 (function () {
   var root = document.documentElement;
 
@@ -242,4 +242,46 @@
   } else {
     items.forEach(function (el) { el.classList.add("in"); });
   }
+  // ---- wide diagrams (C4, sequence): "Expand" opens the figure at full width, because the doc column is narrow
+  var figs = document.querySelectorAll("figure.wide-fig");
+  figs.forEach(function (fig) {
+    var open = document.createElement("button");
+    open.type = "button";
+    open.className = "fig-expand";
+    open.textContent = "Expand";
+    open.setAttribute("aria-label", "Expand this diagram");
+    fig.insertBefore(open, fig.firstChild);
+    open.addEventListener("click", function () {
+      var overlay = document.createElement("div");
+      overlay.className = "fig-overlay";
+      overlay.setAttribute("role", "dialog");
+      overlay.setAttribute("aria-modal", "true");
+      overlay.setAttribute("aria-label", "Diagram");
+      var panel = document.createElement("div");
+      panel.className = "fig-panel";
+      var close = document.createElement("button");
+      close.type = "button";
+      close.className = "fig-close";
+      close.textContent = "Close";
+      panel.appendChild(close);
+      var body = fig.cloneNode(true);
+      var stale = body.querySelector(".fig-expand");
+      if (stale) stale.remove();
+      panel.appendChild(body);
+      overlay.appendChild(panel);
+      document.body.appendChild(overlay);
+      document.body.classList.add("fig-open");
+      close.focus();
+      function done() {
+        document.removeEventListener("keydown", onKey);
+        overlay.remove();
+        document.body.classList.remove("fig-open");
+        open.focus();
+      }
+      function onKey(e) { if (e.key === "Escape") done(); }
+      document.addEventListener("keydown", onKey);
+      close.addEventListener("click", done);
+      overlay.addEventListener("click", function (e) { if (e.target === overlay) done(); });
+    });
+  });
 })();

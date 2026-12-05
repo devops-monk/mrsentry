@@ -40,6 +40,7 @@ DOCS = [
     ("docs/use-cases.html", "Use cases", "Ten ways teams use it, each with a pipeline, command and settings."),
     ("docs/installation.html", "Installation", "Installer, uv/pipx, Docker images, Linux distros."),
     ("docs/how-it-works.html", "How it works", "The review and fix pipelines, step by step."),
+    ("docs/architecture.html", "Architecture", "C4 diagrams and a sequence diagram for each use case."),
     ("docs/review.html", "AI code review", "Context, agent tools, verification, guidelines."),
     ("docs/llm.html", "LLM providers", "Bedrock, Azure OpenAI, Anthropic, OpenAI, LiteLLM, local."),
     ("docs/gitlab-ci.html", "GitLab pipelines", "MR and scheduled pipelines, tokens, OIDC."),
@@ -209,8 +210,8 @@ def cli_commands() -> list[dict]:
 # Sidebar groups. Every page in DOCS must be in exactly one group, in the same order.
 DOC_GROUPS = [
     ("Start", ["docs/index.html", "docs/features.html", "docs/use-cases.html", "docs/installation.html"]),
-    ("Guides", ["docs/how-it-works.html", "docs/review.html", "docs/llm.html", "docs/gitlab-ci.html",
-                "docs/ecr.html", "docs/fixing.html"]),
+    ("Guides", ["docs/how-it-works.html", "docs/architecture.html", "docs/review.html", "docs/llm.html",
+                "docs/gitlab-ci.html", "docs/ecr.html", "docs/fixing.html"]),
     ("Reference", ["docs/configuration.html", "docs/cli.html", "docs/security.html", "docs/troubleshooting.html"]),
 ]
 

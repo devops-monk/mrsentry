@@ -1,0 +1,48 @@
+{#- Sequence diagram as inline SVG, so it follows the site's light and dark themes.
+    actors: list of (key, name, sub)           msgs: list of (from_key, to_key, label, kind)
+    kind: ""  call            "ret"  reply (dashed)        "llm"  model call (purple)        "self"  work inside one actor
+    (from == to also draws a self step.)  Messages are numbered automatically. -#}
+{% macro sequence(id, title, actors, msgs) %}
+{% set n = actors | length %}
+{% set colw = (1060 / n) | int %}
+{% set rowh = 54 %}
+{% set head = 64 %}
+{% set h = head + 30 + msgs | length * rowh + 20 %}
+{% set idx = {} %}
+{% for a in actors %}{% set _ = idx.update({a[0]: loop.index0}) %}{% endfor %}
+<div class="seq" role="group">
+<svg viewBox="0 0 1100 {{ h }}" role="img" aria-labelledby="{{ id }}-t" xmlns="http://www.w3.org/2000/svg" style="font-family:var(--font)">
+  <title id="{{ id }}-t">{{ title }}</title>
+  <defs>
+    <marker id="{{ id }}-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0l10 5-10 5z" fill="var(--text-2)"/></marker>
+    <marker id="{{ id }}-l" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0l10 5-10 5z" fill="#7d7aff"/></marker>
+  </defs>
+  {% for a in actors %}
+  {% set x = 20 + colw * loop.index0 + colw // 2 %}
+  <line x1="{{ x }}" y1="{{ head }}" x2="{{ x }}" y2="{{ h - 12 }}" stroke="var(--line)" stroke-dasharray="4 5"/>
+  <g transform="translate({{ x - 72 }} 8)">
+    <rect width="144" height="{{ head - 14 }}" rx="12" fill="var(--bg-elev)" stroke="var(--line)"/>
+    <text x="72" y="{{ 22 if a[2] else 31 }}" text-anchor="middle" font-size="13.5" font-weight="700" fill="var(--text)">{{ a[1] }}</text>
+    {% if a[2] %}<text x="72" y="40" text-anchor="middle" font-size="11" fill="var(--text-3)">{{ a[2] }}</text>{% endif %}
+  </g>
+  {% endfor %}
+  {% for m in msgs %}
+  {% set y = head + 34 + loop.index0 * rowh %}
+  {% set x1 = 20 + colw * idx[m[0]] + colw // 2 %}
+  {% set x2 = 20 + colw * idx[m[1]] + colw // 2 %}
+  {% set kind = m[3] if m | length > 3 else "" %}
+  {% set col = "#7d7aff" if kind == "llm" else "var(--text-2)" %}
+  {% set mk = id ~ ("-l" if kind == "llm" else "-a") %}
+  {% if m[0] == m[1] %}
+  <rect x="{{ x1 - 5 }}" y="{{ y - 12 }}" width="10" height="30" rx="3" fill="var(--bg-elev)" stroke="{{ col }}"/>
+  <path d="M{{ x1 + 5 }} {{ y - 6 }}h30v20h-28" fill="none" stroke="{{ col }}" stroke-width="1.5" marker-end="url(#{{ mk }})"/>
+  <text x="{{ x1 + 46 }}" y="{{ y + 8 }}" font-size="12.5" fill="var(--text)" paint-order="stroke" stroke="var(--bg-alt)" stroke-width="6" stroke-linejoin="round"><tspan font-weight="700" fill="{{ col }}">{{ loop.index }}</tspan>  {{ m[2] }}</text>
+  {% else %}
+  {% set dir = 1 if x2 > x1 else -1 %}
+  <line x1="{{ x1 + dir * 5 }}" y1="{{ y + 8 }}" x2="{{ x2 - dir * 5 }}" y2="{{ y + 8 }}" stroke="{{ col }}" stroke-width="1.6"{% if kind == "ret" %} stroke-dasharray="6 4"{% endif %} marker-end="url(#{{ mk }})"/>
+  <text x="{{ (x1 + x2) // 2 }}" y="{{ y - 3 }}" text-anchor="middle" font-size="12.5" fill="var(--text)" paint-order="stroke" stroke="var(--bg-alt)" stroke-width="6" stroke-linejoin="round"><tspan font-weight="700" fill="{{ col }}">{{ loop.index }}</tspan>  {{ m[2] }}</text>
+  {% endif %}
+  {% endfor %}
+</svg>
+</div>
+{% endmacro %}

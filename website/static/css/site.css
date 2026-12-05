@@ -320,6 +320,26 @@ section.alt .tile { background: var(--bg); }
 .doc figure .window { box-shadow: var(--shadow); }
 .doc figcaption { font-size: 14px; color: var(--text-3); text-align: center; margin-top: 12px; }
 .doc .diagram { background: var(--bg-alt); border-radius: var(--radius); padding: 26px; }
+/* wide figures (C4, sequence diagrams) keep a readable size on narrow screens and scroll sideways instead of shrinking */
+.doc figure.wide-fig { overflow-x: auto; padding: 18px; -webkit-overflow-scrolling: touch; }
+.doc figure.wide-fig svg { min-width: 820px; }
+.doc figure.wide-fig .seq svg { min-width: 900px; }
+.doc figure.wide-fig figcaption { position: sticky; left: 0; }
+.doc figure.wide-fig { position: relative; }
+.fig-expand, .fig-close { font: 600 12px var(--font); color: var(--text-2); background: var(--bg-elev); border: 1px solid var(--line);
+  border-radius: 980px; padding: 4px 12px; cursor: pointer; }
+.fig-expand { position: sticky; left: 100%; top: 0; display: block; margin: -4px 0 6px auto; z-index: 1; }
+.fig-expand:hover, .fig-close:hover { color: var(--text); border-color: var(--text-3); }
+body.fig-open { overflow: hidden; }
+.fig-overlay { position: fixed; inset: 0; z-index: 200; background: rgba(0, 0, 0, .62); display: flex; align-items: center;
+  justify-content: center; padding: 24px; }
+.fig-panel { background: var(--bg); border-radius: var(--radius); box-shadow: var(--shadow-lg); width: min(1500px, 100%);
+  max-height: 100%; overflow: auto; padding: 18px 22px 22px; position: relative; }
+.fig-panel .fig-close { position: sticky; top: 0; display: block; margin: 0 0 8px auto; z-index: 2; }
+.fig-panel figure { margin: 0; padding: 18px; background: var(--bg-alt); border-radius: var(--radius); overflow: visible; }
+.fig-panel figure svg, .fig-panel figure .seq svg { min-width: 0; width: 100%; }
+.fig-panel figure .fig-expand { display: none; }
+@media (max-width: 900px) { .fig-panel figure svg, .fig-panel figure .seq svg { min-width: 900px; } }
 
 code { font-family: var(--mono); font-size: .86em; background: var(--code-bg); color: var(--code-text);
   padding: 2px 6px; border-radius: 6px; letter-spacing: 0; }
