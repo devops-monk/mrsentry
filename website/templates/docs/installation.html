@@ -5,7 +5,16 @@
 <h1>Installation</h1>
 <p class="lead">Unpack the standalone binary and put it on your <code>PATH</code>, like <code>terraform</code>: no Python needed. Or install straight from its git repository, where the installer provisions its own Python. Neither needs a public package registry.</p>
 
-<h2 id="host">Host the repository yourself</h2>
+<h2 id="one">One command</h2>
+<pre><code>curl -fsSL https://mrsentry.devops-monk.com/install.sh | sh</code></pre>
+<p>This is all most people need. It checks for <code>git</code>, <code>curl</code> and <code>tar</code>, installs <a href="https://docs.astral.sh/uv/">uv</a> (which brings its own Python 3.12), installs mrsentry from the public repository and links the <code>mrsentry</code> command. It works on macOS, Debian, Ubuntu, Amazon Linux and RHEL. Run as root it installs to <code>/usr/local/bin</code>, otherwise to <code>~/.local/bin</code>.</p>
+<pre><code>mrsentry version
+mrsentry doctor</code></pre>
+<p>The installer takes the latest code on the default branch. To install a release or a specific commit instead, set <code>MRSENTRY_VERSION</code>:</p>
+<pre><code>curl -fsSL https://mrsentry.devops-monk.com/install.sh | MRSENTRY_VERSION=&lt;tag or commit&gt; sh</code></pre>
+<p>Everything below is for other situations: a standalone binary, hosting your own copy, Docker, or a network that cannot reach the internet.</p>
+
+<h2 id="host">Host the repository yourself (optional)</h2>
 <p>Keep a copy of the mrsentry repository on your own git server, for example as <code>platform/mrsentry</code> in GitLab, and tag releases such as <code>v{{ version }}</code>. Everyone installs from there with the git access they already have, and your CI builds the Docker image from the same project. The examples below use <code>https://gitlab.example.com/platform/mrsentry.git</code>; swap in yours.</p>
 <div class="callout"><p><b>Private repository?</b> Installs use your normal git credentials: an SSH key (<code>ssh://git@gitlab.example.com/platform/mrsentry.git</code>) or a git credential helper. Never put a token in the URL, because it ends up in shell history and logs.</p></div>
 

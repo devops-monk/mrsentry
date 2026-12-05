@@ -284,4 +284,25 @@
       overlay.addEventListener("click", function (e) { if (e.target === overlay) done(); });
     });
   });
+  // ---- home page "how it works": click or use the arrow keys to move between steps
+  document.querySelectorAll("[data-stepper]").forEach(function (st) {
+    var buttons = Array.prototype.slice.call(st.querySelectorAll(".stepper-list button"));
+    var panels = st.querySelectorAll(".step-panel");
+    function show(i, focus) {
+      buttons.forEach(function (b, k) { b.setAttribute("aria-selected", String(k === i)); b.tabIndex = k === i ? 0 : -1; });
+      panels.forEach(function (p, k) { p.classList.toggle("active", k === i); });
+      if (focus) buttons[i].focus();
+    }
+    buttons.forEach(function (b, i) {
+      b.addEventListener("click", function () { show(i, false); });
+      b.addEventListener("keydown", function (e) {
+        var next = e.key === "ArrowDown" || e.key === "ArrowRight" ? i + 1
+                 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? i - 1 : null;
+        if (next === null) return;
+        e.preventDefault();
+        show((next + buttons.length) % buttons.length, true);
+      });
+    });
+    show(0, false);
+  });
 })();

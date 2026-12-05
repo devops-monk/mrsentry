@@ -11,6 +11,8 @@
     <a class="btn btn-primary" href="docs/index.html">Get started</a>
     <a class="btn btn-ghost" href="docs/how-it-works.html">See how it works</a>
   </div>
+  <pre class="install-bar"><code>curl -fsSL https://mrsentry.devops-monk.com/install.sh | sh</code></pre>
+  <p class="install-note">Linux and macOS · brings its own Python · then <code>mrsentry doctor</code> checks your setup</p>
   <p class="hero-meta">Self-managed GitLab · Amazon ECR · Bedrock, Azure OpenAI, Anthropic, OpenAI, LiteLLM, local models</p>
   <div class="hero-shot reveal">
     <div class="window"><img src="static/img/mr-inline.png" width="1280" height="900" alt="A mrsentry inline comment on a GitLab merge request diff, flagging an SQL injection with a one-click suggested fix"></div>
@@ -25,6 +27,81 @@
       <div class="stat"><b class="grad-text">{{ lanes | map(attribute="items") | map("length") | sum }}</b><span>features, one include</span></div>
       <div class="stat"><b class="grad-text">1</b><span>overview note, updated in place</span></div>
     </div>
+  </div>
+</section>
+
+<section class="band" id="start" style="padding-top:60px">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="kicker">Get started</span>
+      <h2>Two ways to run it.<br>One engine.</h2>
+      <p>Try it on your laptop in two minutes. Then add it to GitLab so every merge request is reviewed.</p>
+    </div>
+    <div class="tabs home-tabs reveal">
+      <div class="tab-list" role="tablist">
+        <button role="tab" aria-selected="true">On your laptop</button>
+        <button role="tab" aria-selected="false">In a GitLab pipeline</button>
+      </div>
+      <div class="tab-panel active" role="tabpanel">
+        <div class="try-step"><span class="n">1</span><div><h3>Install</h3><p>One command. It brings its own Python, so the system Python does not matter.</p>
+<pre><code>curl -fsSL https://mrsentry.devops-monk.com/install.sh | sh</code></pre></div></div>
+        <div class="try-step"><span class="n">2</span><div><h3>Give it a model</h3><p>Any provider works: Anthropic, OpenAI, Azure OpenAI, Bedrock, Z.ai GLM or a local model. No GitLab token is needed to review your own branch.</p>
+<pre><code>export ANTHROPIC_API_KEY=sk-ant-...</code></pre></div></div>
+        <div class="try-step"><span class="n">3</span><div><h3>Review your branch before you push</h3><p>It compares your commits and uncommitted changes with the base branch and prints the findings.</p>
+<pre><code>cd my-repo
+mrsentry review --local</code></pre>
+<p style="margin-top:12px">Want it on every push? <code>mrsentry hook install</code> adds a git hook that only blocks when it finds something serious.</p></div></div>
+        <div class="hero-ctas" style="justify-content:flex-start;margin-top:8px"><a class="btn btn-primary" href="docs/local.html">Local guide</a><a class="btn btn-ghost" href="docs/llm.html">Set up your LLM</a></div>
+      </div>
+      <div class="tab-panel" role="tabpanel">
+        <div class="try-step"><span class="n">1</span><div><h3>Add two CI/CD variables</h3><p>Under Settings, CI/CD, Variables (masked): <code>GITLAB_TOKEN</code>, a project access token with the <code>api</code> and <code>write_repository</code> scopes and the Developer role, and your model key, for example <code>ANTHROPIC_API_KEY</code>.</p></div></div>
+        <div class="try-step"><span class="n">2</span><div><h3>Add one job to .gitlab-ci.yml</h3><p>It installs mrsentry and reviews every merge request.</p>
+<pre><code>mrsentry:review:
+  stage: test
+  image: python:3.12-slim-bookworm
+  variables:
+    GIT_DEPTH: "0"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  before_script:
+    - apt-get update -qq &amp;&amp; apt-get install -y -qq git ripgrep &gt;/dev/null
+    - pip install -q "mrsentry @ git+https://github.com/devops-monk/mrsentry.git@main"
+  script:
+    - mrsentry review
+  allow_failure: true</code></pre></div></div>
+        <div class="try-step"><span class="n">3</span><div><h3>Open a merge request</h3><p>Inline comments and one overview note appear within a few minutes. Push again and it updates them in place.</p></div></div>
+        <div class="hero-ctas" style="justify-content:flex-start;margin-top:8px"><a class="btn btn-primary" href="docs/gitlab-ci.html#quick">Pipeline guide</a><a class="btn btn-ghost" href="docs/vulnerability-scanning.html">Add vulnerability scanning</a></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="how">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="kicker">How it works</span>
+      <h2>It reads your repo,<br>then reviews the change.</h2>
+      <p>Click through each step. The same flow runs on your laptop and in the pipeline.</p>
+    </div>
+    <div class="tabs home-tabs reveal">
+      <div class="tab-list" role="tablist">
+        <button role="tab" aria-selected="true">Review a merge request</button>
+        <button role="tab" aria-selected="false">Fix vulnerabilities</button>
+      </div>
+      <div class="tab-panel active" role="tabpanel"><div class="stepper" data-stepper><div class="stepper-list" role="tablist" aria-orientation="vertical"><button role="tab" aria-selected="true"><span class="n">1</span>A merge request changes</button><button role="tab" aria-selected="false"><span class="n">2</span>It gets the whole repo</button><button role="tab" aria-selected="false"><span class="n">3</span>It builds the context</button><button role="tab" aria-selected="false"><span class="n">4</span>The model reviews, with tools</button><button role="tab" aria-selected="false"><span class="n">5</span>Every finding is verified</button><button role="tab" aria-selected="false"><span class="n">6</span>Comments land on the MR</button></div><div class="stepper-panels"><div class="step-panel active" role="tabpanel"><h3>A merge request changes</h3><p>Your pipeline starts the job on every push to the MR. mrsentry asks GitLab for the MR, its diffs and any comments it posted earlier, so a re-run only looks at what is new.</p><div class="step-see">GET /merge_requests/42
+  diffs · discussions · last reviewed commit</div></div><div class="step-panel" role="tabpanel"><h3>It gets the whole repo</h3><p>It checks out the exact commit at the head of the MR (in CI it reuses the job's checkout) and works out what changed against the merge base. The model can now see beyond the diff.</p><div class="step-see">git checkout <MR head>
+git merge-base <target branch> HEAD</div></div><div class="step-panel" role="tabpanel"><h3>It builds the context</h3><p>For each change it gathers the enclosing function, the imports, your team rules (REVIEW.md, AGENTS.md and more), the MR description and linked issues. Secrets are redacted before anything is sent to the model.</p><div class="step-see">change + enclosing code + rules + issue 42
+[REDACTED-SECRET-1a2b3c]</div></div><div class="step-panel" role="tabpanel"><h3>The model reviews, with tools</h3><p>Riskiest files go first. Before it speaks, the model can read files, grep, look up symbols and run read-only git commands to check its suspicions against the real code.</p><div class="step-see">read_file · grep · find_symbol · git show
+(read-only, confined to the checkout)</div></div><div class="step-panel" role="tabpanel"><h3>Every finding is verified</h3><p>A finding must quote a line that really exists, or it is dropped. A critic pass then removes duplicates and noise, and fixes severities.</p><div class="step-see">12 candidates -> 3 dropped (no evidence)
+-> critic -> 7 findings</div></div><div class="step-panel" role="tabpanel"><h3>Comments land on the MR</h3><p>Inline threads on the exact lines, one overview note and labels. Re-runs update in place: no duplicate comments, and fixed findings are resolved.</p><div class="step-see">7 inline threads + 1 overview note
+label: mrsentry::changes-requested</div></div></div></div></div>
+      <div class="tab-panel" role="tabpanel"><div class="stepper" data-stepper><div class="stepper-list" role="tablist" aria-orientation="vertical"><button role="tab" aria-selected="true"><span class="n">1</span>Find the vulnerabilities</button><button role="tab" aria-selected="false"><span class="n">2</span>Trace each one to your code</button><button role="tab" aria-selected="false"><span class="n">3</span>Pick the smallest safe upgrade</button><button role="tab" aria-selected="false"><span class="n">4</span>Prove it still builds</button><button role="tab" aria-selected="false"><span class="n">5</span>Open the fix MR</button></div><div class="stepper-panels"><div class="step-panel active" role="tabpanel"><h3>Find the vulnerabilities</h3><p>From your Amazon ECR image scan, from OSV-Scanner run on the repository (built in, no image needed), or from a Trivy, Grype or OSV report you already have.</p><div class="step-see">mrsentry scan --source-scan
+mrsentry scan --image my-repo:latest</div></div><div class="step-panel" role="tabpanel"><h3>Trace each one to your code</h3><p>Every High and Critical finding is mapped to the dependency that brings it in, direct or transitive, in your manifests and lockfiles.</p><div class="step-see">CVE-2024-1234  log4j-core 2.14.1
+  <- spring-boot-starter-logging (build.gradle)</div></div><div class="step-panel" role="tabpanel"><h3>Pick the smallest safe upgrade</h3><p>It edits the manifest and regenerates the lockfile (for example gradle.lockfile). Major version bumps are skipped unless you allow them.</p><div class="step-see">2.14.1 -> 2.17.2   (same major, fixes the CVE)</div></div><div class="step-panel" role="tabpanel"><h3>Prove it still builds</h3><p>The build and tests run in a sandbox. If they fail, it can ask the model for a minimal repair and run them again.</p><div class="step-see">gradle build  ->  OK
+3 files changed, lockfile regenerated</div></div><div class="step-panel" role="tabpanel"><h3>Open the fix MR</h3><p>A fix MR, or a push to your own MR, listing what changed and what was verified. If verification failed it says so and asks for a human.</p><div class="step-see">MR !7  Fix 2 vulnerabilities in dependencies
+verified: build + tests passed</div></div></div></div></div>
+    </div>
+    <div class="hero-ctas" style="margin-top:30px"><a class="btn btn-primary" href="docs/how-it-works.html">Read the details</a><a class="btn btn-ghost" href="docs/architecture.html">See the architecture</a></div>
   </div>
 </section>
 

@@ -1,0 +1,142 @@
+{% extends "doc.html" %}
+{% block title %}Your review instructions · mrsentry{% endblock %}
+{% block description %}Tell mrsentry what your team cares about: a REVIEW.md file, an instructions file for a job, repository settings, org-wide config, and rule packs with pattern rules. With examples and how to test them.{% endblock %}
+{% block content %}
+<h1>Your review instructions</h1>
+<p class="lead">Out of the box mrsentry looks for bugs, security problems and reliability issues. To make it check what <em>your</em> team cares about, such as SOLID, design patterns, test levels or a hexagonal architecture, give it instructions. There are four ways, from simplest to strictest.</p>
+
+<h2 id="choose">Which one should I use?</h2>
+<div class="table-wrap"><table>
+  <tr><th>I want to...</th><th>Use</th><th>Where it lives</th></tr>
+  <tr><td>Share team conventions with everyone, with no setup</td><td><a href="#reviewmd">A REVIEW.md file</a></td><td>In the repository</td></tr>
+  <tr><td>Give one project or pipeline a longer checklist</td><td><a href="#file">An instructions file</a></td><td>In the repository, named in the job</td></tr>
+  <tr><td>Add a few lines for one repository</td><td><a href="#yml">.mrsentry.yml</a></td><td>In the repository</td></tr>
+  <tr><td>Apply rules to every repository, out of the authors' reach</td><td><a href="#org">Org config</a></td><td>A CI/CD file variable</td></tr>
+  <tr><td>Catch an exact pattern every time, with no model call</td><td><a href="#rules">Rule packs</a></td><td>YAML, in the repository or shared</td></tr>
+</table></div>
+
+<h2 id="reviewmd">1. A REVIEW.md file</h2>
+<p>Create <code>.mrsentry/REVIEW.md</code> in your repository and write your conventions in plain Markdown. mrsentry reads it on every review, locally and in the pipeline, with no setting to change.</p>
+<pre><code><span class="c"># .mrsentry/REVIEW.md</span>
+- Controllers never call repositories directly. They call a service.
+- Money is a `Money` value object, never `double`.
+- Every new public method needs a unit test.
+- We use Result types instead of exceptions in `src/core`.</code></pre>
+<p>These files are also picked up automatically, so you may already have one: <code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>CONTRIBUTING.md</code>, <code>docs/CONTRIBUTING.md</code>, <code>.github/CONTRIBUTING.md</code>, <code>CODING_GUIDELINES.md</code> and <code>docs/architecture.md</code>.</p>
+
+<h2 id="file">2. An instructions file for a job</h2>
+<p>For a longer checklist, keep it in its own file and point the job at it. The file is appended to the review prompt.</p>
+<pre><code><span class="c"># locally</span>
+mrsentry review --local --instructions-file .mrsentry/review-checklist.md
+
+<span class="c"># in .gitlab-ci.yml</span>
+mrsentry:review:
+  variables:
+    MRSENTRY_INSTRUCTIONS_FILE: ".mrsentry/review-checklist.md"</code></pre>
+<p>The path is relative to the folder mrsentry runs in, which is the repository root in CI.</p>
+
+<h3 id="example">Example: SOLID, patterns, tests and hexagonal architecture</h3>
+<p>This is a trimmed version of a checklist that reviews against a hexagonal (ports and adapters) design. Give every item an id, so the model can cite it and you can search the comments later.</p>
+<pre><code><span class="c"># Extra review checklist</span>
+
+## How to use this list
+- Report an item only when the change breaks it or lacks what it asks for.
+  If an item does not apply, say nothing about it.
+- Start the finding title with the item id, e.g. `[HEX-3] OrderManager talks to JDBC directly`.
+- For each finding give a concrete fix: the port, the adapter and the package they belong in.
+
+## Hexagonal architecture
+- **HEX-1 Pure core.** Domain code must not import frameworks, `java.sql` or HTTP clients.
+  Reach them through ports.
+- **HEX-2 Ports belong to the core.** Name a port for the need (`OrderRepository`),
+  not the technology (`OrderJdbcDao`).
+- **HEX-5 Wiring at the edge only.** `new` on an adapter belongs in `App` or a config class.
+
+## SOLID
+- **SOLID-S** A class with more than one reason to change.
+- **SOLID-O** `if`/`else` chains on a type string that must be edited for every new case.
+- **SOLID-D** `new` on a concrete collaborator inside business logic.
+
+## Tests
+- **TEST-UNIT** Domain logic has fast unit tests with no database or network.
+- **TEST-INT** Each adapter has an integration test against the real technology.
+- **TEST-SYS** Each use case has at least one system test through its inbound port.
+- **TEST-GAP** New behaviour with no test at the right level is a finding.
+  Name the missing level and sketch the test.</code></pre>
+
+<h3 id="writing">Writing instructions that work</h3>
+<ul>
+  <li><b>Say when to stay quiet.</b> "Report an item only when the change breaks it" keeps the review from listing every principle on every change.</li>
+  <li><b>Ask for ids and fixes.</b> An id in the title makes comments easy to count and filter. A concrete fix (the class, the package) is more useful than "consider refactoring".</li>
+  <li><b>Be specific.</b> "Money is never <code>double</code>" beats "handle money carefully".</li>
+  <li><b>Keep it short.</b> A page of sharp rules beats ten pages. Long lists dilute the ones that matter.</li>
+  <li><b>Let it look around.</b> mrsentry can read your repository before it comments, so asking it to check callers, existing interfaces and existing tests works.</li>
+</ul>
+
+<h2 id="yml">3. Short instructions in .mrsentry.yml</h2>
+<p>For a few lines, or to tune the review for one repository:</p>
+<pre><code><span class="c"># .mrsentry.yml</span>
+review:
+  extra_instructions: |
+    We use Result types instead of exceptions in src/core. Flag new raise statements there.
+  min_severity: medium
+  exclude: ["**/migrations/**", "**/*.generated.ts"]</code></pre>
+<p>Only a short list of review, ecr and fix keys is honoured in this file. See <a href="review.html#repo-config">Per-repository settings</a>.</p>
+
+<h2 id="org">4. Org-wide instructions</h2>
+<p>To apply the same instructions to every project, put them in your org config: a YAML file stored as a <b>File</b>-type CI/CD variable named <code>MRSENTRY_CONFIG</code>, set once at group level.</p>
+<pre><code>review:
+  extra_instructions: |
+    All services must log through the shared Logger, never print.
+    Flag any new dependency that is not on the approved list.</code></pre>
+<div class="callout warn"><p><b>Who can edit your instructions?</b> Files in the repository (REVIEW.md, an instructions file, <code>.mrsentry.yml</code>) come from the merge request's own branch, so an MR author can change them in the same MR. That is right for team conventions. For rules that must not be waived by the person being reviewed, use org config or protected variables. See the <a href="security.html">Security model</a>.</p></div>
+
+<h2 id="rules">5. Rule packs: exact checks and structured rules</h2>
+<p>Instructions are advice to the model. A <b>rule</b> is something you want checked the same way every time. Rules live in YAML packs and have an id, a severity, the files they apply to, and a description.</p>
+<pre><code>- id: ACME-JAVA-02
+  title: No System.exit in services
+  severity: high
+  category: reliability
+  files: ["**/*.java"]
+  pattern: 'System\.exit\('           <span class="c"># matched against every added line, with no model call</span>
+  description: Kills the whole JVM, including other requests in flight.
+  bad: System.exit(1);
+  good: throw new IllegalStateException("config missing");</code></pre>
+<ul>
+  <li><b>With a <code>pattern</code></b> a match is reported straight away, with no model call. It is free and the same every time.</li>
+  <li><b>Without one</b> the rule is guidance for the model, shown only when a file matches <code>files</code>.</li>
+  <li><b><code>keywords</code></b> narrow when a guidance rule is sent: only for files whose added lines contain one of the words. This keeps prompts small as your packs grow.</li>
+  <li><b><code>owner</code>, <code>version</code>, <code>tags</code></b> are optional labels, so a team can own a pack and you can see what is active.</li>
+</ul>
+<p>Choose which packs load with <code>review.guidelines</code>:</p>
+<pre><code>review:
+  guidelines:
+    - bundled:general                 <span class="c"># built-in packs: general, java, python, typescript</span>
+    - repo:.mrsentry/rules.yml        <span class="c"># a file in your repository</span>
+    - https://rules.example.com/acme.yml#sha256=3b1f...   <span class="c"># a shared pack, pinned by checksum</span></code></pre>
+<p>A shared pack must be fetched over <code>https</code> and pinned with <code>#sha256=</code>. If the file changes, the run fails until someone reviews it and updates the pin, because a pack's text goes straight into the model's prompt.</p>
+<p>The full rule format, including how to override or turn off a built-in rule, is in <a href="review.html#guidelines">AI code review</a>.</p>
+
+<h2 id="test">Test your instructions</h2>
+<ol>
+  <li><b>See what is active.</b> <code>mrsentry guidelines list</code> shows every rule with its owner, version, tags and keywords.</li>
+  <li><b>Check your pattern rules.</b> <code>mrsentry guidelines test</code> runs each rule's <code>bad</code> and <code>good</code> examples against its pattern. It needs no model.</li>
+  <li><b>Try it on real code.</b> <code>mrsentry review --local --instructions-file ...</code> on a branch that should trigger your rules.</li>
+  <li><b>Measure it.</b> Write eval cases (a code snippet and what a good review must say) and run <code>mrsentry eval .mrsentry/evals</code>. It reports how many bad snippets were caught and how many good ones were left alone. <code>--no-ai</code> runs only the cases that a pattern rule or the secret scan decides, with no model call and no cost, which makes it a good CI gate for your rules.</li>
+</ol>
+<pre><code><span class="c"># .mrsentry/evals/design.yml</span>
+cases:
+  - name: new on a concrete collaborator should be flagged
+    file_path: src/main/java/com/example/OrderService.java
+    code: |
+      public class OrderService {
+          private final MySqlOrderRepository repository = new MySqlOrderRepository();
+      }
+    expect: {find: true, min_severity: low, keywords: [inject, interface, constructor, port]}</code></pre>
+
+<h2 id="next">Next</h2>
+<div class="cards">
+  <a class="card" href="review.html"><b>AI code review</b><span>What the model sees and how findings are verified.</span></a>
+  <a class="card" href="configuration.html"><b>Configuration reference</b><span>Every setting, with its variable and default.</span></a>
+</div>
+{% endblock %}

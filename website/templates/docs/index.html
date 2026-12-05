@@ -1,59 +1,91 @@
 {% extends "doc.html" %}
 {% block title %}Getting started · mrsentry{% endblock %}
-{% block description %}Install mrsentry, run your first AI merge request review, and add it to GitLab CI.{% endblock %}
+{% block description %}Install mrsentry with one command, review your first changes on your laptop, then add it to a GitLab pipeline. Includes what it does in plain words and how to connect a model and vulnerability scanning.{% endblock %}
 {% block content %}
 <h1>Getting started</h1>
-<p class="lead">You can go from nothing to a reviewed merge request in about five minutes. You need a GitLab token, credentials for one LLM, and a Linux or macOS machine.</p>
+<p class="lead">mrsentry is an AI reviewer for GitLab merge requests. It reads your whole repository, not just the diff, and it can scan your dependencies for vulnerabilities and open a fix. You can try it on your laptop in two minutes, then add it to a pipeline.</p>
 
-<h2 id="what">What mrsentry does</h2>
-<p>mrsentry is a command-line tool that you usually run in GitLab CI. It does two jobs:</p>
-<ul>
-  <li><b>AI merge request review.</b> It clones the repository at the MR head, reviews the change with full-repository context, and posts inline comments on the exact lines, plus one overview note.</li>
-  <li><b>Container vulnerability fixing.</b> It reads High/Critical findings for your image from Amazon ECR and maps each one to the dependency that brings it in, direct or transitive, across Java, Python and Node.js/TypeScript. Then it fixes it, either in a new MR or inside the MR being reviewed.</li>
-</ul>
+<h2 id="what">What it does, in plain words</h2>
+<p>When a merge request changes, mrsentry does this:</p>
+<ol>
+  <li><b>Gets the merge request</b> from GitLab: the title, the description, the diff and any comments it left last time.</li>
+  <li><b>Checks out your repository</b> at the exact commit at the head of the MR (in a pipeline it reuses the job's checkout), so it can see the whole project and not only the changed lines. It works out what changed against the point where your branch left the target branch.</li>
+  <li><b>Gathers context</b> for each change: the function around it, the imports, your team's rules (such as <code>.mrsentry/REVIEW.md</code>), and the issue the MR is meant to solve. Secrets are redacted before anything is sent to a model.</li>
+  <li><b>Lets the model review it</b>, riskiest files first. The model can read other files, search the code and check git history with read-only tools, so it can confirm a problem before it reports it.</li>
+  <li><b>Checks every finding.</b> A finding has to quote a line that really exists, or it is dropped. A second pass removes duplicates and noise.</li>
+  <li><b>Comments on the MR</b>: inline on the exact lines, plus one overview note and a label. Push again and it updates its comments in place instead of adding new ones.</li>
+</ol>
+<p>On the vulnerability side, it takes findings from a scanner (Amazon ECR, the built-in OSV-Scanner, or a Trivy or Grype report), finds the dependency in your code that brings each one in, upgrades it, runs your build to prove it still works, and opens a merge request. <a href="how-it-works.html">How it works</a> goes through both flows step by step.</p>
 
-<div class="callout ok"><p><b>Want the whole picture first?</b> <a href="features.html">All features</a> puts everything on one map: what runs on your laptop, in each merge request and every night, and the setting that switches each feature on.</p></div>
+<h2 id="paths">Pick your path</h2>
+<div class="cards">
+  <a class="card" href="local.html"><b>On your laptop</b><span>Review your branch before you push. No GitLab token needed.</span></a>
+  <a class="card" href="gitlab-ci.html#quick"><b>In a GitLab pipeline</b><span>Copy one job, add two variables, and every MR is reviewed.</span></a>
+  <a class="card" href="vulnerability-scanning.html"><b>Vulnerability scanning</b><span>Scan dependencies, then let it open a verified fix.</span></a>
+  <a class="card" href="custom-instructions.html"><b>Your review instructions</b><span>Make it check SOLID, patterns, tests, your architecture.</span></a>
+</div>
 
-<h2 id="steps">Five-minute setup</h2>
+<h2 id="steps">Set up in five minutes</h2>
 <ol class="steps">
-  <li><b>Install</b>
-    <p>Clone your copy of the mrsentry repository and run its installer. This works on Debian, Ubuntu, Amazon Linux, RHEL and macOS:</p>
-    <pre><code>git clone https://gitlab.example.com/platform/mrsentry.git
-sh mrsentry/install.sh</code></pre>
-    <p>The installer brings its own Python 3.12, so the system Python doesn't matter. Nothing is downloaded from a package registry. To skip Python entirely, unpack the <a href="installation.html#binary">standalone binary</a> instead. Other options, including Docker images, are in <a href="installation.html">Installation</a>.</p>
+  <li><b>Install it with one command</b>
+    <pre><code>curl -fsSL https://mrsentry.devops-monk.com/install.sh | sh</code></pre>
+    <p>Works on macOS, Debian, Ubuntu, Amazon Linux and RHEL. It brings its own Python, so the system Python does not matter. For a standalone binary, Docker or a locked-down network, see <a href="installation.html">Installation</a>.</p>
   </li>
-  <li><b>Create a GitLab token</b>
-    <p>Use a <b>project or group access token</b>, or a bot user's personal access token, with scopes <code>api</code> and <code>write_repository</code> and the <b>Developer</b> role or higher. The built-in <code>CI_JOB_TOKEN</code> can't post comments or push, so it won't work.</p>
-    <pre><code>export GITLAB_TOKEN=glpat-xxxxxxxxxxxxxxxxxxxx</code></pre>
-    <p>If your company already keeps the token under a different variable name, point mrsentry at it with <code>gitlab.token_env</code>. See <a href="gitlab-ci.html#token">GitLab token</a>.</p>
+  <li><b>Give it a model</b>
+    <p>Set the variable for your provider. Any of these works:</p>
+    <div class="table-wrap"><table>
+      <tr><th>Provider</th><th>Set</th></tr>
+      <tr><td>Anthropic (default)</td><td><code>ANTHROPIC_API_KEY</code></td></tr>
+      <tr><td>OpenAI</td><td><code>OPENAI_API_KEY</code> and <code>--model openai/gpt-4.1</code></td></tr>
+      <tr><td>Azure OpenAI</td><td><code>AZURE_OPENAI_API_ENDPOINT</code>, <code>AZURE_OPENAI_API_KEY</code>, <code>AZURE_OPENAI_API_DEPLOYMENT_NAME</code></td></tr>
+      <tr><td>Amazon Bedrock</td><td>AWS credentials, and <code>--model bedrock/...</code></td></tr>
+      <tr><td>Z.ai GLM</td><td><code>ZAI_API_KEY</code> and <code>MRSENTRY_MODEL=zai/glm-4.7</code></td></tr>
+      <tr><td>A model on your own server</td><td><code>--model</code> with an <code>api_base</code></td></tr>
+    </table></div>
+    <pre><code>export ANTHROPIC_API_KEY=sk-ant-...</code></pre>
+    <p>The exact settings for each provider, including fallbacks and a different model per task, are in <a href="llm.html#quick">LLM providers</a>.</p>
   </li>
-  <li><b>Give it an LLM</b>
-    <p>The default profile is Anthropic's Claude. With <code>AZURE_OPENAI_API_ENDPOINT</code>, <code>AZURE_OPENAI_API_KEY</code> and <code>AZURE_OPENAI_API_DEPLOYMENT_NAME</code> set, it uses Azure OpenAI instead, with no other setup. Any LiteLLM model string works:</p>
-    <pre><code>export ANTHROPIC_API_KEY=sk-ant-xxxx
-# or: --model azure/my-deployment, bedrock/…, openai/gpt-4.1, litellm_proxy/…</code></pre>
-    <p>Recipes for every provider are in <a href="llm.html">LLM providers</a>.</p>
-  </li>
-  <li><b>Check everything</b>
+  <li><b>Check that it works</b>
     <pre><code>mrsentry doctor</code></pre>
-    <p>This checks tools, GitLab reachability, token identity, scopes and project access, sends a one-word prompt to your LLM, and, if AWS credentials are present, checks your AWS identity and ECR scanning configuration.</p>
+    <p>It lists the tools it found, sends a one-word prompt to your model, and checks GitLab and AWS if you have set them up.</p>
   </li>
-  <li><b>Review a merge request</b>
-    <pre><code>mrsentry review --mr-url https://gitlab.example.com/group/app/-/merge_requests/42 --dry-run</code></pre>
-    <p><code>--dry-run</code> writes the overview to <code>mrsentry-out/</code> without touching GitLab. Remove it to post the comments.</p>
+  <li><b>Review your own changes</b>
+    <pre><code>cd my-repo
+mrsentry review --local</code></pre>
+    <p>This compares your branch with the base branch and prints the findings. Nothing is posted anywhere. <a href="local.html">Use it locally</a> covers the git hook, options and IDE use.</p>
+  </li>
+  <li><b>Add it to GitLab</b>
+    <p>Add two variables under Settings, CI/CD, Variables (masked): <code>GITLAB_TOKEN</code>, a project access token with the <code>api</code> and <code>write_repository</code> scopes and the Developer role, and your model key. Then add this job to <code>.gitlab-ci.yml</code>:</p>
+<pre><code>mrsentry:review:
+  stage: test
+  image: python:3.12-slim-bookworm
+  variables:
+    GIT_DEPTH: "0"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  before_script:
+    - apt-get update -qq &amp;&amp; apt-get install -y -qq git ripgrep &gt;/dev/null
+    - pip install -q "mrsentry @ git+https://github.com/devops-monk/mrsentry.git@main"
+  script:
+    - mrsentry review
+  allow_failure: true</code></pre>
+    <p>Open a merge request and the comments appear in a few minutes. <a href="gitlab-ci.html#quick">GitLab pipelines</a> explains each line and how to pin a version.</p>
   </li>
 </ol>
 
-<div class="callout ok"><p><b>Then automate it.</b> Add one <code>include:</code> to your <code>.gitlab-ci.yml</code> and every merge request gets reviewed. Fixes and scheduled fix MRs are optional. See <a href="use-cases.html">Use cases</a> for ready-made setups, and <a href="gitlab-ci.html">GitLab pipelines</a> for the details.</p></div>
+<div class="callout ok"><p><b>Add the extras when you need them.</b> <a href="vulnerability-scanning.html">Vulnerability scanning</a> finds and fixes vulnerable dependencies. <a href="custom-instructions.html">Your review instructions</a> teaches it your team's rules. <a href="tools.html">Tools it uses</a> lists everything it runs.</p></div>
 
 <h2 id="next">Where to go next</h2>
 <div class="cards">
-  <a class="card" href="use-cases.html"><b>Use cases</b><span>Ten setups, each with pipeline code and the command it runs.</span></a>
-  <a class="card" href="features.html"><b>All features</b><span>One map of everything, with the switch for each.</span></a>
+  <a class="card" href="local.html"><b>Use it locally</b><span>Developer guide: review, hook, IDE agent.</span></a>
+  <a class="card" href="gitlab-ci.html"><b>GitLab pipelines</b><span>Tokens, schedules and the full template.</span></a>
+  <a class="card" href="vulnerability-scanning.html"><b>Vulnerability scanning</b><span>ECR, OSV-Scanner and imported reports.</span></a>
+  <a class="card" href="custom-instructions.html"><b>Your review instructions</b><span>REVIEW.md, checklists and rule packs.</span></a>
+  <a class="card" href="llm.html"><b>LLM providers</b><span>Configure each model provider.</span></a>
+  <a class="card" href="tools.html"><b>Tools it uses</b><span>What the AI calls, and what runs on your machine.</span></a>
   <a class="card" href="how-it-works.html"><b>How it works</b><span>Both pipelines, step by step.</span></a>
-  <a class="card" href="review.html"><b>AI code review</b><span>Context, tools, verification, guidelines.</span></a>
-  <a class="card" href="ecr.html"><b>ECR scanning</b><span>Scan modes and stale results.</span></a>
-  <a class="card" href="fixing.html"><b>Vulnerability fixing</b><span>What changes in each ecosystem.</span></a>
+  <a class="card" href="architecture.html"><b>Architecture</b><span>C4 and sequence diagrams.</span></a>
+  <a class="card" href="use-cases.html"><b>Use cases</b><span>Ready-made setups with pipeline code.</span></a>
   <a class="card" href="configuration.html"><b>Configuration reference</b><span>Every parameter, generated from the code.</span></a>
-  <a class="card" href="cli.html"><b>CLI reference</b><span>Every command and flag.</span></a>
 </div>
 {% endblock %}

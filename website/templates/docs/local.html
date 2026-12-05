@@ -1,0 +1,76 @@
+{% extends "doc.html" %}
+{% block title %}Use it locally · mrsentry{% endblock %}
+{% block description %}Review your own changes before you push: install mrsentry with one command, set an LLM key, run mrsentry review --local, add a git hook, scan dependencies and connect an IDE agent. No GitLab token needed.{% endblock %}
+{% block content %}
+<h1>Use it locally</h1>
+<p class="lead">Review your branch on your own machine before anyone else sees it. It runs the same engine as the pipeline, and it needs no GitLab token, because it reads your git repository directly.</p>
+
+<h2 id="install">1. Install</h2>
+<pre><code>curl -fsSL https://mrsentry.devops-monk.com/install.sh | sh</code></pre>
+<p>This works on macOS, Debian, Ubuntu, Amazon Linux and RHEL. It installs <a href="https://docs.astral.sh/uv/">uv</a> if needed, which provides its own Python 3.12, so the Python on your machine does not matter. The command goes into <code>~/.local/bin</code> (or <code>/usr/local/bin</code> as root); if your shell can't find it, add that folder to <code>PATH</code>.</p>
+<p>Prefer another way? <a href="installation.html">Installation</a> covers a standalone binary, uv, pipx and Docker.</p>
+
+<h2 id="llm">2. Give it a model</h2>
+<p>Set the variable for your provider. Anthropic is the default:</p>
+<pre><code>export ANTHROPIC_API_KEY=sk-ant-...</code></pre>
+<p>For OpenAI, Azure OpenAI, Bedrock, Z.ai GLM or a model on your own server, see <a href="llm.html#quick">LLM providers</a>. Add <code>--model openai/gpt-4.1</code> to any command, or set <code>MRSENTRY_MODEL</code>, to pick a model.</p>
+
+<h2 id="check">3. Check the setup</h2>
+<pre><code>mrsentry doctor</code></pre>
+<p>It lists the tools it found (<code>git</code> is the only required one), checks your model with a one-word prompt, and checks GitLab and AWS only if you've set them up. Use <code>mrsentry doctor --offline</code> to skip the network checks.</p>
+
+<h2 id="review">4. Review your branch</h2>
+<pre><code>cd my-repo
+mrsentry review --local</code></pre>
+<p>It compares your commits, your uncommitted changes and your new files against the base branch, and prints the findings in the terminal. Nothing is posted anywhere and nothing is changed.</p>
+<div class="table-wrap"><table>
+  <tr><th>Option</th><th>What it does</th></tr>
+  <tr><td><code>--base origin/main</code></td><td>Compare against this branch. The default is <code>origin/HEAD</code>, then <code>main</code> or <code>master</code>.</td></tr>
+  <tr><td><code>--staged</code></td><td>Review only what you've staged with <code>git add</code>.</td></tr>
+  <tr><td><code>--format pretty|json|markdown</code></td><td>Terminal output (default), machine-readable JSON, or Markdown you can paste into a ticket.</td></tr>
+  <tr><td><code>--fail-on high</code></td><td>Exit with status 1 if any finding is at or above this severity. Useful in scripts.</td></tr>
+  <tr><td><code>--instructions-file FILE</code></td><td>Add your own review checklist for this run. See <a href="custom-instructions.html">Your review instructions</a>.</td></tr>
+  <tr><td><code>--model M</code></td><td>Use a different model for this run.</td></tr>
+</table></div>
+
+<div class="callout ok"><p><b>What it looks at.</b> Because it has your whole checkout, it can open other files, search for callers and read your tests before it comments, the same way the pipeline does. <a href="how-it-works.html">How it works</a> has the details.</p></div>
+
+<h2 id="hook">Review on every push</h2>
+<p>Install a git hook once per repository:</p>
+<pre><code>mrsentry hook install                         <span class="c"># runs before each git push</span>
+mrsentry hook install --type pre-commit       <span class="c"># or before each commit, staged changes only</span>
+mrsentry hook install --fail-on high          <span class="c"># block the push at this severity</span>
+mrsentry hook uninstall</code></pre>
+<p>The hook only blocks when it finds something at or above the threshold. If the model is unreachable or something else goes wrong, the push goes through, so a provider outage never stops your work. To skip it once, use <code>git push --no-verify</code>.</p>
+
+<h2 id="scan">Check dependencies for vulnerabilities</h2>
+<pre><code>mrsentry scan --source-scan</code></pre>
+<p>This runs OSV-Scanner on your checkout and lists vulnerable dependencies with the version that fixes each. The scanner is downloaded once and verified against a pinned checksum. <a href="vulnerability-scanning.html">Vulnerability scanning</a> covers fixing them too.</p>
+
+<h2 id="mr">Try a real merge request without posting</h2>
+<p>To see what the pipeline would post on an existing MR, run a dry run. This one needs a GitLab token with the <code>api</code> scope:</p>
+<pre><code>export GITLAB_TOKEN=glpat-...
+mrsentry review --mr-url https://gitlab.example.com/group/app/-/merge_requests/42 --dry-run</code></pre>
+<p>With <code>--dry-run</code> the overview and findings are written to <code>mrsentry-out/</code> and GitLab is not touched. Remove it to post the comments.</p>
+
+<h2 id="ide">Use it from an IDE agent</h2>
+<p>mrsentry can run as an MCP server, so an agent such as Claude Code can ask for a review of your changes:</p>
+<pre><code>claude mcp add mrsentry -- mrsentry mcp</code></pre>
+<p>It offers two tools: <code>review</code>, which reviews the local changes, and <code>rules</code>, which lists the active review rules.</p>
+
+<h2 id="tips">Tips</h2>
+<ul>
+  <li>Review small changes often. One focused diff gets sharper comments than a thousand-line one.</li>
+  <li>Keep a <code>.mrsentry/REVIEW.md</code> in the repository with your team's conventions. It is picked up automatically, both locally and in the pipeline.</li>
+  <li>To tune strictness for a repo, add a <code>.mrsentry.yml</code>. See <a href="review.html#repo-config">Per-repository settings</a>.</li>
+  <li>Something wrong? Add <code>-v</code> to any command for debug logs.</li>
+</ul>
+
+<h2 id="next">Next</h2>
+<div class="cards">
+  <a class="card" href="gitlab-ci.html#quick"><b>Add it to GitLab</b><span>One job reviews every merge request.</span></a>
+  <a class="card" href="custom-instructions.html"><b>Your review instructions</b><span>Make it check what your team cares about.</span></a>
+  <a class="card" href="vulnerability-scanning.html"><b>Vulnerability scanning</b><span>Scan, trace and fix dependencies.</span></a>
+  <a class="card" href="tools.html"><b>Tools it uses</b><span>What it runs, and what the AI can call.</span></a>
+</div>
+{% endblock %}

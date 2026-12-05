@@ -1,0 +1,67 @@
+{% extends "doc.html" %}
+{% block title %}Tools it uses · mrsentry{% endblock %}
+{% block description %}Everything mrsentry uses: the read-only tools the AI can call during a review, the programs it runs on your machine or runner (git, ripgrep, OSV-Scanner, Trivy, build tools, bubblewrap), and the services it talks to.{% endblock %}
+{% block content %}
+<h1>Tools it uses</h1>
+<p class="lead">"Tools" can mean three things, so this page answers each: what the <b>AI can call</b> while it reviews, what <b>programs</b> mrsentry runs on your machine, and what <b>services</b> it talks to. To see what is installed on a machine right now, run <code>mrsentry doctor</code>.</p>
+
+<h2 id="agent">1. What the AI can call while reviewing</h2>
+<p>Before it writes a comment, the model can look around your repository with a small set of <b>read-only</b> tools. This is how it checks a suspicion, for example "is this value ever null-checked?", against the real code instead of guessing from the diff.</p>
+<div class="table-wrap"><table>
+  <tr><th>Tool</th><th>What it does</th></tr>
+  <tr><td><code>read_file(path, start, end)</code></td><td>Reads a range of lines, with line numbers.</td></tr>
+  <tr><td><code>list_dir(path)</code>, <code>glob(pattern)</code></td><td>Explores the file tree.</td></tr>
+  <tr><td><code>grep(pattern, glob)</code></td><td>Searches the code. Uses ripgrep if installed, with a built-in fallback.</td></tr>
+  <tr><td><code>find_symbol(name)</code></td><td>Finds where a function, class or variable is defined.</td></tr>
+  <tr><td><code>git(args)</code></td><td>Read-only git: <code>show</code>, <code>log</code>, <code>diff</code>, <code>blame</code>, <code>ls-files</code>, <code>grep</code>, <code>status</code>, <code>rev-parse</code>.</td></tr>
+</table></div>
+<ul>
+  <li><b>Read-only.</b> None of these can change a file, run a program or reach the network.</li>
+  <li><b>Confined to the checkout.</b> Paths and symlinks cannot escape the repository.</li>
+  <li><b>Limited.</b> <code>review.agent.max_steps</code>, <code>tool_timeout_s</code> and <code>max_tool_output_chars</code> cap how much it can do per file group. Turn the tools off with <code>review.agent.enabled: false</code>.</li>
+  <li><b>Redacted.</b> Every tool result is scanned for secrets before it goes back to the model.</li>
+</ul>
+<p>A separate, optional <b>repair agent</b> can run build and test commands when a vulnerability fix fails to build. Its commands are limited to an allowlist and run inside a sandbox: see <a href="#programs">below</a> and the <a href="security.html">Security model</a>.</p>
+
+<h2 id="programs">2. Programs on your machine or runner</h2>
+<div class="table-wrap"><table>
+  <tr><th>Program</th><th>Used for</th><th>Needed?</th><th>How you get it</th></tr>
+  <tr><td><code>git</code></td><td>Checkout, diffs, history</td><td><b>Required</b></td><td>The installer adds it if missing. Present in most CI images.</td></tr>
+  <tr><td><code>ripgrep</code> (<code>rg</code>)</td><td>Faster code search for the AI's <code>grep</code> tool</td><td>Optional</td><td>Package manager, for example <code>apt-get install ripgrep</code></td></tr>
+  <tr><td><code>uv</code></td><td>Provides mrsentry's own Python</td><td>Install only</td><td>The installer sets it up</td></tr>
+  <tr><td><b>OSV-Scanner</b></td><td>Source scans: <code>mrsentry scan --source-scan</code></td><td>Only for source scans</td><td>Downloaded automatically (pinned version, SHA-256 checked) into <code>~/.cache/mrsentry/bin</code>, or <code>mrsentry tools install osv-scanner</code></td></tr>
+  <tr><td><code>trivy</code> or <code>grype</code></td><td>Local fallback scan when ECR data is stale, or to produce a report</td><td>Optional</td><td>You install it. Set <code>ecr.local_scanner</code></td></tr>
+  <tr><td>Build tools: <code>mvn</code>, <code>gradle</code>, <code>npm</code>, <code>pnpm</code>, <code>yarn</code>, <code>poetry</code>, <code>uv</code>, <code>pip</code>, <code>java</code>, <code>node</code></td><td>Regenerating lockfiles and verifying a fix builds</td><td>Only for the ecosystems you fix</td><td>Your image or machine. The <code>full</code> Docker image bundles the toolchains</td></tr>
+  <tr><td><code>bubblewrap</code> (<code>bwrap</code>)</td><td>Sandbox for commands the repair agent runs: no network by default, writes only inside the checkout, no access to your home directory</td><td>Recommended, Linux only</td><td>Package manager. <code>fix.sandbox</code> is <code>auto</code> (use it if available), <code>bwrap</code> (require it) or <code>off</code></td></tr>
+  <tr><td><code>docker</code></td><td>Building and running the slim and full images</td><td>Optional</td><td>You install it</td></tr>
+</table></div>
+<p>Review only needs <code>git</code>. Everything else depends on which features you use: reviewing needs nothing more, scanning needs OSV-Scanner or your own scanner's report, and fixing needs the build tool for each ecosystem.</p>
+
+<h2 id="services">3. Services it talks to</h2>
+<div class="table-wrap"><table>
+  <tr><th>Service</th><th>Used for</th><th>Needed?</th></tr>
+  <tr><td><b>Your LLM provider</b></td><td>The review, the critic pass, replies and repair. Reached through LiteLLM, so any provider it supports works. See <a href="llm.html">LLM providers</a></td><td>Yes</td></tr>
+  <tr><td><b>GitLab</b></td><td>Reads merge requests and diffs, posts comments, labels, opens fix MRs. Not used by <code>review --local</code> or <code>scan --source-scan</code></td><td>In the pipeline</td></tr>
+  <tr><td><b>Amazon ECR and Inspector</b></td><td>Image scan findings and rescans</td><td>Only for image scans</td></tr>
+  <tr><td><b>OSV database</b> (osv.dev)</td><td>Advisory data, queried by OSV-Scanner</td><td>Only for source scans</td></tr>
+  <tr><td><b>Package registries</b></td><td>Resolving fixed versions and rebuilding, through your package manager</td><td>Only when fixing</td></tr>
+  <tr><td><b>Jira, GitLab issues</b></td><td>Context for the reviewer: what the MR is meant to do</td><td>Optional</td></tr>
+  <tr><td><b>Slack, Teams or a webhook</b></td><td>Alerts about serious findings</td><td>Optional</td></tr>
+</table></div>
+<p>There is no mrsentry-hosted service in this list. It runs where you run it, and only talks to the systems above.</p>
+
+<h2 id="libs">Built on</h2>
+<ul>
+  <li><a href="https://docs.litellm.ai/">LiteLLM</a> for talking to models, with retries, fallbacks and spend limits.</li>
+  <li><a href="https://tree-sitter.github.io/">tree-sitter</a> (optional extra) to find the exact function or class around each change. Without it a fast heuristic is used.</li>
+  <li><a href="https://typer.tiangolo.com/">Typer</a> for the command line, and the <a href="https://modelcontextprotocol.io/">Model Context Protocol</a> for <code>mrsentry mcp</code>.</li>
+</ul>
+
+<h2 id="next">Next</h2>
+<div class="cards">
+  <a class="card" href="installation.html#toolchains"><b>Installation</b><span>Which tools each feature needs.</span></a>
+  <a class="card" href="review.html#tools"><b>AI code review</b><span>The agent tools in more detail.</span></a>
+  <a class="card" href="security.html"><b>Security model</b><span>Sandboxing and secret scrubbing.</span></a>
+  <a class="card" href="architecture.html"><b>Architecture</b><span>How the parts fit together.</span></a>
+</div>
+{% endblock %}

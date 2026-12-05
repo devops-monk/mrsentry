@@ -35,14 +35,20 @@ REPO_URL = "https://github.com/devops-monk/mrsentry"
 
 # Documentation pages in reading order (sidebar, pager): (file, title, short description)
 DOCS = [
-    ("docs/index.html", "Getting started", "Install, first review, first pipeline."),
+    ("docs/index.html", "Getting started", "Install with one command, first review, first pipeline."),
+    ("docs/local.html", "Use it locally", "Review your branch before you push: command, git hook, IDE agent."),
     ("docs/features.html", "All features", "Every feature on one map: what it does, how to switch it on."),
     ("docs/use-cases.html", "Use cases", "Ten ways teams use it, each with a pipeline, command and settings."),
     ("docs/installation.html", "Installation", "Installer, uv/pipx, Docker images, Linux distros."),
     ("docs/how-it-works.html", "How it works", "The review and fix pipelines, step by step."),
     ("docs/architecture.html", "Architecture", "C4 diagrams and a sequence diagram for each use case."),
     ("docs/review.html", "AI code review", "Context, agent tools, verification, guidelines."),
-    ("docs/llm.html", "LLM providers", "Bedrock, Azure OpenAI, Anthropic, OpenAI, LiteLLM, local."),
+    ("docs/custom-instructions.html", "Your review instructions",
+     "REVIEW.md, checklists, rule packs and how to test them."),
+    ("docs/vulnerability-scanning.html", "Vulnerability scanning",
+     "ECR, OSV-Scanner or an imported report, then a verified fix MR."),
+    ("docs/llm.html", "LLM providers", "Configure Anthropic, OpenAI, Azure, Bedrock, Z.ai, LiteLLM, local."),
+    ("docs/tools.html", "Tools it uses", "What the AI can call, what runs on your machine, what it talks to."),
     ("docs/gitlab-ci.html", "GitLab pipelines", "MR and scheduled pipelines, tokens, OIDC."),
     ("docs/ecr.html", "ECR scanning", "Scan modes, freshness, rescans, Trivy fallback."),
     ("docs/fixing.html", "Vulnerability fixing", "Upgrade strategy per ecosystem, verify, repair."),
@@ -209,9 +215,11 @@ def cli_commands() -> list[dict]:
 
 # Sidebar groups. Every page in DOCS must be in exactly one group, in the same order.
 DOC_GROUPS = [
-    ("Start", ["docs/index.html", "docs/features.html", "docs/use-cases.html", "docs/installation.html"]),
-    ("Guides", ["docs/how-it-works.html", "docs/architecture.html", "docs/review.html", "docs/llm.html",
-                "docs/gitlab-ci.html", "docs/ecr.html", "docs/fixing.html"]),
+    ("Start", ["docs/index.html", "docs/local.html", "docs/features.html", "docs/use-cases.html",
+               "docs/installation.html"]),
+    ("Guides", ["docs/how-it-works.html", "docs/architecture.html", "docs/review.html",
+                "docs/custom-instructions.html", "docs/vulnerability-scanning.html", "docs/llm.html",
+                "docs/tools.html", "docs/gitlab-ci.html", "docs/ecr.html", "docs/fixing.html"]),
     ("Reference", ["docs/configuration.html", "docs/cli.html", "docs/security.html", "docs/troubleshooting.html"]),
 ]
 

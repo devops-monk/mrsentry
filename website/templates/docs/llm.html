@@ -1,6 +1,6 @@
 {% extends "doc.html" %}
 {% block title %}LLM providers · mrsentry{% endblock %}
-{% block description %}Use mrsentry with Amazon Bedrock, Azure OpenAI, Anthropic, OpenAI, a LiteLLM proxy, or local OpenAI-compatible servers like vLLM and Ollama.{% endblock %}
+{% block description %}Use mrsentry with Amazon Bedrock, Azure OpenAI, Anthropic, OpenAI, Z.ai GLM, a LiteLLM proxy, or local OpenAI-compatible servers like vLLM and Ollama.{% endblock %}
 {% block content %}
 <h1>LLM providers</h1>
 <p class="lead">mrsentry talks to models through <a href="https://docs.litellm.ai/">LiteLLM</a>, so any provider LiteLLM supports works. You set up named <b>profiles</b>, assign them to <b>tasks</b>, and add <b>fallbacks</b> and <b>spending limits</b>.</p>
@@ -17,6 +17,20 @@
 </table></div>
 <div class="callout"><p><b>Keys never go in files.</b> <code>api_key_env</code> names the environment variable that holds the key. Provider-standard variables (<code>ANTHROPIC_API_KEY</code>, <code>OPENAI_API_KEY</code>, <code>AZURE_API_KEY</code>, the AWS credential chain) are also picked up automatically by LiteLLM.</p></div>
 
+<h2 id="quick">Pick a provider in one minute</h2>
+<p>For a first run you only need the environment variables below. Everything else on this page (profiles, fallbacks, per-task models) is optional tuning.</p>
+<div class="table-wrap"><table>
+  <tr><th>Provider</th><th>Set these variables</th><th>Model (<code>--model</code> or <code>MRSENTRY_MODEL</code>)</th></tr>
+  <tr><td>Anthropic</td><td><code>ANTHROPIC_API_KEY</code></td><td>default, or <code>anthropic/claude-sonnet-4-5</code></td></tr>
+  <tr><td>OpenAI</td><td><code>OPENAI_API_KEY</code></td><td><code>openai/gpt-4.1</code></td></tr>
+  <tr><td>Azure OpenAI</td><td><code>AZURE_OPENAI_API_ENDPOINT</code>, <code>AZURE_OPENAI_API_KEY</code>, <code>AZURE_OPENAI_API_DEPLOYMENT_NAME</code></td><td>picked up automatically, or <code>azure/&lt;deployment&gt;</code></td></tr>
+  <tr><td>Amazon Bedrock</td><td>AWS credentials or an assumed role, no key</td><td><code>bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0</code></td></tr>
+  <tr><td>Z.ai (GLM)</td><td><code>ZAI_API_KEY</code>, and <code>ZAI_API_BASE</code> for a Coding Plan key</td><td><code>zai/glm-4.7</code> (always required)</td></tr>
+  <tr><td>LiteLLM proxy</td><td>the proxy key, for example <code>LITELLM_KEY</code></td><td><code>litellm_proxy/&lt;alias&gt;</code></td></tr>
+  <tr><td>Self-hosted (vLLM, Ollama)</td><td>none, or the server's key</td><td><code>openai/&lt;model&gt;</code> with an <code>api_base</code>, or <code>ollama_chat/&lt;model&gt;</code></td></tr>
+</table></div>
+<p>Then check it works: <code>mrsentry doctor</code> sends a one-word prompt to your model and reports the result. In GitLab, add the variables under Settings, CI/CD, Variables, masked. Locally, <code>export</code> them.</p>
+
 <h2 id="recipes">Provider recipes</h2>
 <div class="tabs">
   <div class="tab-list" role="tablist">
@@ -26,6 +40,7 @@
     <button role="tab" aria-selected="false">OpenAI</button>
     <button role="tab" aria-selected="false">LiteLLM proxy</button>
     <button role="tab" aria-selected="false">vLLM / Ollama</button>
+    <button role="tab" aria-selected="false">Z.ai (GLM)</button>
   </div>
   <div class="tab-panel active" role="tabpanel">
     <h3>Amazon Bedrock</h3>
@@ -87,6 +102,16 @@ llm:
     ollama:
       model: "ollama_chat/qwen2.5-coder:14b"
       api_base: "http://ollama:11434"</code></pre>
+  </div>
+  <div class="tab-panel" role="tabpanel">
+    <h3>Z.ai (GLM)</h3>
+    <p>The model string is <code>zai/&lt;model&gt;</code>. Z.ai renames models often, so there is no built-in default: copy the current name from <a href="https://docs.z.ai">docs.z.ai</a> and always set it.</p>
+<pre><code>export ZAI_API_KEY=...
+export MRSENTRY_MODEL=zai/glm-4.7
+
+<span class="c"># A GLM Coding Plan key uses a different endpoint from the pay-as-you-go API:</span>
+export ZAI_API_BASE=https://api.z.ai/api/coding/paas/v4</code></pre>
+    <p>GLM models reason before they answer, so a call can take a minute or more. That is normal: mrsentry logs a "still waiting" line every 30 seconds so a long call never looks like a hang. If a model ignores the forced tool call, mrsentry asks once more for plain JSON instead of failing.</p>
   </div>
 </div>
 

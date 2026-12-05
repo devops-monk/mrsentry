@@ -11,7 +11,39 @@
   <figcaption>The review job decides whether a fix is needed. If it is, the fix runs in a generated child pipeline.</figcaption>
 </figure>
 
-<h2 id="setup">Setup in four steps</h2>
+<h2 id="quick">Quick start: one job, no template</h2>
+<p>The fastest way to get every merge request reviewed. It installs mrsentry from its public repository, so you do not need to host anything. Add two CI/CD variables first (Settings, CI/CD, Variables, masked): <code>GITLAB_TOKEN</code> (see <a href="#token">the token</a>) and your model key, for example <code>ANTHROPIC_API_KEY</code> or <a href="llm.html#quick">the variables for your provider</a>.</p>
+<pre><code>mrsentry:review:
+  stage: test
+  image: python:3.12-slim-bookworm
+  variables:
+    GIT_DEPTH: "0"                      <span class="c"># full history, so the diff against the target branch is exact</span>
+    MRSENTRY_REF: "main"                <span class="c"># a release tag or commit SHA pins the version</span>
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  before_script:
+    - apt-get update -qq &amp;&amp; apt-get install -y -qq git ripgrep &gt;/dev/null
+    - pip install -q "mrsentry @ git+https://github.com/devops-monk/mrsentry.git@${MRSENTRY_REF}"
+  script:
+    - mrsentry review
+  allow_failure: true                   <span class="c"># a review problem never blocks the merge</span></code></pre>
+<div class="table-wrap"><table>
+  <tr><th>Line</th><th>Why</th></tr>
+  <tr><td><code>rules: merge_request_event</code></td><td>Runs on merge request pipelines only. mrsentry reads the project, the MR number and the GitLab address from the pipeline's own variables, so you pass nothing else.</td></tr>
+  <tr><td><code>GIT_DEPTH: "0"</code></td><td>Fetches the full history. A shallow clone cannot find the merge base, so the diff would be wrong.</td></tr>
+  <tr><td><code>MRSENTRY_REF</code></td><td>The version to install. <code>main</code> follows the latest code; for reproducible reviews, use a release tag or a commit SHA and bump it on purpose.</td></tr>
+  <tr><td><code>git ripgrep</code></td><td><code>git</code> is required. <code>ripgrep</code> makes the model's code search faster.</td></tr>
+  <tr><td><code>allow_failure: true</code></td><td>The review is advice. Use <code>mrsentry review --fail-on high</code> and remove this line if you want serious findings to block the merge.</td></tr>
+</table></div>
+<p>Useful additions to the job's <code>variables</code>:</p>
+<ul>
+  <li><code>MRSENTRY_MODEL: "openai/gpt-4.1"</code> picks the model. Required with Z.ai.</li>
+  <li><code>MRSENTRY_INSTRUCTIONS_FILE: ".mrsentry/review-checklist.md"</code> adds your own checklist. See <a href="custom-instructions.html">Your review instructions</a>.</li>
+  <li><code>MRSENTRY_ECR_IMAGE</code> also scans a container image. See <a href="vulnerability-scanning.html">Vulnerability scanning</a>.</li>
+</ul>
+<div class="callout"><p><b>Which setup should I use?</b> The quick job above is the simplest and fine for one project. The template below suits many projects: it adds the fix job, the scheduled fix MRs and one place to upgrade, but you host a copy of mrsentry.</p></div>
+
+<h2 id="setup">Setup with the shared template</h2>
 <ol class="steps">
   <li id="token"><b>Create a bot token</b>
     <p>Use a <b>project access token</b> or <b>group access token</b>, or a dedicated bot user's personal access token.</p>
