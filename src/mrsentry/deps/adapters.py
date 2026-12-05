@@ -389,6 +389,8 @@ def parse_gradle_tree(text: str, root_dir: str = "", manifest: str = "build.grad
         if not m:
             continue
         depth = len(m.group("indent")) // 5
+        if re.search(r"\s\(c\)$", m.group("rest")):
+            continue  # a constraint, not a dependency that is pulled in
         rest = re.sub(r"\s\((?:\*|c|n|r)\)$", "", m.group("rest")).strip()
         if rest.startswith("project "):
             del stack[depth:]

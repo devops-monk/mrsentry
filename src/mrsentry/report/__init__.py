@@ -11,6 +11,7 @@ from .. import __version__
 from ..config import Severity
 from ..review.engine import AnchoredFinding, ReviewResult
 from ..review.publisher import SEV_EMOJI, PublishReport
+from ..review.style import bulletize
 
 VERDICT = {"approve": "✅ Looks good", "comment": "💬 Minor issues", "request_changes": "⛔ Changes requested"}
 
@@ -48,7 +49,7 @@ def render_overview(*, review: ReviewResult | None, publish: PublishReport | Non
                      f"`{head_sha[:10]}` · {len(review.reviewed_files)} file(s)")
         lines.append("")
         if review.summary:
-            lines += [review.summary.strip(), ""]
+            lines += [bulletize(review.summary) if review.bullets else review.summary.strip(), ""]
         if issues:
             lines += ["**Linked:** " + " · ".join(f"[{_esc(i.key)}]({i.url}) {_esc(i.title)}" if i.url else
                                                  f"{_esc(i.key)} {_esc(i.title)}" for i in issues), ""]

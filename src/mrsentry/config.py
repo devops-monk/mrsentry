@@ -149,6 +149,9 @@ class ReviewConfig(_Model):
     summarizer: bool = Field(True, description="Run a critic pass that removes noise and duplicates.")
     incremental: bool = Field(True, description="Skip files whose diff is identical to the last reviewed one.")
     suggestions: bool = Field(True, description="Emit GitLab ```suggestion``` blocks when safe.")
+    comment_style: Literal["bullets", "prose"] = Field(
+        "bullets", description="How review comments and the summary are written: bullets (short points: problem, "
+        "impact, fix) or prose (paragraphs).")
     guidelines: list[str] = Field(
         default_factory=lambda: ["bundled:general", "bundled:java", "bundled:python", "bundled:typescript",
                                  "repo:.mrsentry/guidelines.yml"],
@@ -337,7 +340,8 @@ class Settings(_Model):
 # tokens, shell commands, cost limits) must come from org config / CI variables.
 REPO_TRUSTED_KEYS: dict[str, set[str] | None] = {
     "review": {"categories", "min_severity", "min_confidence", "max_inline_comments", "include", "exclude",
-               "guidelines", "extra_instructions", "language", "suggestions", "skip_draft_mr", "post_lgtm"},
+               "guidelines", "extra_instructions", "language", "suggestions", "skip_draft_mr", "post_lgtm",
+               "comment_style"},
     "ecr": {"min_severity", "ignore", "include_os_packages"},
     "fix": {"strategy", "allow_major_upgrades", "labels", "draft_mr"},
 }

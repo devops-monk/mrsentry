@@ -20,6 +20,7 @@ from ..diff import gitlab_file_position, gitlab_position
 from ..errors import AuthError, GitLabError, HeadMovedError
 from ..gitlab import GitLabClient
 from .engine import AnchoredFinding
+from .style import bulletize
 
 log = logging.getLogger(__name__)
 
@@ -44,12 +45,12 @@ def decode_state(body: str) -> dict:
         return {}
 
 
-def render_finding(a: AnchoredFinding, *, suggestions: bool = True) -> str:
+def render_finding(a: AnchoredFinding, *, suggestions: bool = True, bullets: bool = True) -> str:
     f = a.finding
     sev = f.severity.value
     parts = [f"{SEV_EMOJI[sev]} **{sev.upper()}** · {f.category}"
              + (f" · `{f.guideline_id}`" if f.guideline_id else "") + (f" · {f.cwe}" if f.cwe else ""),
-             "", f"**{f.title.strip()}**", "", f.body.strip()]
+             "", f"**{f.title.strip()}**", "", bulletize(f.body) if bullets else f.body.strip()]
     if a.line is None:
         parts.insert(0, f"`{f.file}:{f.start_line}`")
     if suggestions and f.suggestion and a.line is not None and a.side == "new":
@@ -131,7 +132,8 @@ class Publisher:
 
     # ---- publish --------------------------------------------------------------------------------------------
     def publish(self, findings: list[AnchoredFinding], *, reviewed_files: list[str], max_inline: int,
-                resolve_fixed: bool, suggestions: bool, current_head: str | None = None) -> PublishReport:
+                resolve_fixed: bool, suggestions: bool, current_head: str | None = None,
+                bullets: bool = True) -> PublishReport:
         rep = PublishReport()
         threads, _ = self.existing()
         by_fp = {t.fingerprint: t for t in threads}
@@ -161,12 +163,12 @@ class Publisher:
         if to_post:
             if self.use_drafts:
                 try:
-                    self._publish_drafts(to_post, rep, suggestions)
+                    self._publish_drafts(to_post, rep, suggestions, bullets)
                 except (GitLabError, AuthError) as e:
                     log.info("draft notes unavailable (%s); posting discussions directly", e)
-                    self._publish_direct(to_post, rep, suggestions)
+                    self._publish_direct(to_post, rep, suggestions, bullets)
             else:
-                self._publish_direct(to_post, rep, suggestions)
+                self._publish_direct(to_post, rep, suggestions, bullets)
 
         if resolve_fixed:
             reviewed = set(reviewed_files)
@@ -190,14 +192,15 @@ class Publisher:
             pass
         return rep
 
-    def _publish_drafts(self, items: list[AnchoredFinding], rep: PublishReport, suggestions: bool) -> None:
+    def _publish_drafts(self, items: list[AnchoredFinding], rep: PublishReport, suggestions: bool,
+                        bullets: bool = True) -> None:
         # Remove stale drafts of ours (bulk_publish would publish them too).
         for d in self.gl.list_draft_notes(self.project, self.iid):
             if FINDING_RE.search(d.get("note") or ""):
                 self.gl.delete_draft_note(self.project, self.iid, d["id"])
         created = 0
         for a in items:
-            body = render_finding(a, suggestions=suggestions)
+            body = render_finding(a, suggestions=suggestions, bullets=bullets)
             assert a.fd is not None and a.line is not None
             ln = a.fd.find(a.line, a.side)  # type: ignore[arg-type]
             try:
@@ -213,11 +216,12 @@ class Publisher:
         if created:
             self.gl.bulk_publish_drafts(self.project, self.iid)
 
-    def _publish_direct(self, items: list[AnchoredFinding], rep: PublishReport, suggestions: bool) -> None:
+    def _publish_direct(self, items: list[AnchoredFinding], rep: PublishReport, suggestions: bool,
+                        bullets: bool = True) -> None:
         for a in items:
             if a.fingerprint in rep.posted:
                 continue
-            body = render_finding(a, suggestions=suggestions)
+            body = render_finding(a, suggestions=suggestions, bullets=bullets)
             assert a.fd is not None and a.line is not None
             ln = a.fd.find(a.line, a.side)  # type: ignore[arg-type]
             try:

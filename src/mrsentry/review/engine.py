@@ -77,6 +77,7 @@ class ReviewResult:
     findings: list[AnchoredFinding] = field(default_factory=list)
     dropped: list[tuple[Finding, str]] = field(default_factory=list)
     summary: str = ""
+    bullets: bool = True       # comment_style == "bullets": render the summary and finding bodies as bullet points
     verdict: str = "comment"
     reviewed_files: list[str] = field(default_factory=list)
     skipped_files: list[tuple[str, str]] = field(default_factory=list)
@@ -211,6 +212,7 @@ class ReviewEngine:
             deterministic_only: bool = False) -> ReviewResult:
         self.rejected = "\n".join(f"- {t}" for t in rejected or [])
         result = ReviewResult()
+        result.bullets = self.cfg.comment_style == "bullets"
         t_start = time.monotonic()
         items = self.select_files(files, result)
         result.reviewed_files = sorted({it.fd.path for it in items})
@@ -308,7 +310,7 @@ class ReviewEngine:
         system = prompts.REVIEW_SYSTEM.render(
             stack=stack, language=self.cfg.language, categories=", ".join(self.cfg.categories),
             guidelines="\n".join(g.render() for g in gl.values()), extra_instructions=self.cfg.extra_instructions,
-            conventions=conventions, rejected=self.rejected,
+            conventions=conventions, rejected=self.rejected, bullets=self.cfg.comment_style == "bullets",
             max_steps=self.cfg.agent.max_steps if self.cfg.agent.enabled else 0)
         files_ctx = [{
             "path": it.fd.path, "language": it.language, "status": it.status,
@@ -477,7 +479,9 @@ class ReviewEngine:
         user = (f"MR title: {title}\nUnit summaries:\n- " + "\n- ".join(summaries or ["(none)"]) +
                 "\n\nCandidate findings (JSON):\n" + json.dumps(payload, indent=1))
         try:
-            critique = self.llm.structured("summarize", [{"role": "system", "content": prompts.CRITIC_SYSTEM},
+            critique = self.llm.structured("summarize", [{"role": "system", "content": prompts.CRITIC_SYSTEM
+                                                + (prompts.BULLET_SUMMARY if self.cfg.comment_style == "bullets"
+                                                   else "")},
                                                          {"role": "user", "content": user}],
                                            CriticOutput, tool_name="submit_critique")
         except LLMError as e:

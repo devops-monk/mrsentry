@@ -28,6 +28,7 @@ from .issues import jira_client, linked_issues
 from .labels import apply_labels
 from .notify import mr_alert, notify, scheduled_alert
 from .report import render_overview, write_artifacts
+from .report.security import scan_markdown
 from .review.engine import AnchoredFinding, ReviewEngine, ReviewResult
 from .review.feedback import Feedback, collect, suppress
 from .review.publisher import Publisher, PublishReport
@@ -103,7 +104,7 @@ def _carry_forward(review: ReviewResult, prev: dict, publisher: Publisher) -> No
 
 
 def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any = None,
-                publish: bool = True) -> FlowResult:
+                publish: bool = True, source_scan_repo: bool = False) -> FlowResult:
     res = FlowResult()
     t_flow = time.monotonic()
     gl = gitlab_client(s)
@@ -124,6 +125,13 @@ def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any =
         # Apply the repo's own (trusted-subset) .mrsentry.yml now that we have the checkout.
         s, warns = apply_repo_config(s, repo.path)
         res.messages += warns
+        if source_scan_repo and scan_result is None:
+            # The whole repository is scanned, not just this MR's files: the report is its own overview section.
+            try:
+                scan_result = scan_and_map(s, repo.path, use_source_scan=True)
+                res.scan = scan_result
+            except Exception as e:  # a failed scan must not stop the code review
+                res.messages.append(f"dependency scan skipped: {str(e)[:200]}")
 
         bot = gl.current_user()
         publisher = Publisher(gl, ctx.project["id"], iid, ctx.refs, bot_user_id=bot.get("id"),
@@ -189,7 +197,8 @@ def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any =
             current = gl.mr(ctx.project["id"], iid).get("sha")
             rep = publisher.publish(review.findings, reviewed_files=review.reviewed_files,
                                     max_inline=s.review.max_inline_comments, resolve_fixed=s.review.resolve_fixed,
-                                    suggestions=s.review.suggestions, current_head=current)
+                                    suggestions=s.review.suggestions, current_head=current,
+                                    bullets=s.review.comment_style == "bullets")
         if s.review.human_threads != "off":
             res.threads = check_threads(gl, ctx.project["id"], iid, repo, llm, bot_id=bot.get("id"),
                                         head_sha=ctx.head_sha, mr_web_url=mr.get("web_url", ""),
@@ -219,7 +228,8 @@ def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any =
             note = notify(s.notify, alert) if writes else ""
             if note:
                 res.messages.append(note)
-        security_md = scan_result.to_markdown() if scan_result is not None else ""
+        security_md = (scan_markdown(scan_result, changed={f.path for f in ctx.files})
+                       if scan_result is not None else "")
         pipeline_status = None
         try:
             pipes = gl.mr_pipelines(ctx.project["id"], iid)
@@ -544,7 +554,8 @@ def child_pipeline_yaml(scan, *, head_is_fix: bool, fix_enabled: bool, image: st
 
 
 def run_mr_flow(s: Settings, *, repo_path: str | None = None, image: str | None = None,
-                child_image: str = "", fix_when: str = "on_success") -> FlowResult:
+                child_image: str = "", fix_when: str = "on_success",
+                source_scan: bool = False) -> FlowResult:
     """MR pipeline: (optional) ECR scan + mapping against the MR head, AI review, overview, child fix pipeline."""
     import os
 
@@ -567,7 +578,7 @@ def run_mr_flow(s: Settings, *, repo_path: str | None = None, image: str | None 
         finally:
             gl.close()
     try:
-        res = review_flow(s, repo_path=repo_dir, scan_result=scan)
+        res = review_flow(s, repo_path=repo_dir, scan_result=scan, source_scan_repo=source_scan)
     finally:
         if temp_repo is not None:
             temp_repo.cleanup()

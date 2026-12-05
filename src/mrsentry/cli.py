@@ -186,6 +186,9 @@ def review(config: str | None = ConfigOpt, mr_url: str | None = MrUrlOpt, projec
                                       "new files) against the base branch and print the result. No GitLab needed."),
            base: str = typer.Option("", "--base", help="With --local: compare against this ref (default "
                                     "origin/HEAD, then main/master)."),
+           source_scan: bool = typer.Option(False, "--source-scan", envvar="MRSENTRY_SOURCE_SCAN",
+                                            help="Also scan the whole repository's dependencies with OSV-Scanner "
+                                            "and add a separate vulnerability report to the overview note."),
            staged: bool = typer.Option(False, "--staged", help="With --local: review only staged changes."),
            fmt: str = typer.Option("pretty", "--format", help="With --local: pretty | json | markdown."),
            verbose: bool = VerboseOpt) -> None:
@@ -226,7 +229,7 @@ def review(config: str | None = ConfigOpt, mr_url: str | None = MrUrlOpt, projec
                       verbose, model), instructions_file)
         from .flows import review_flow
 
-        return _print_flow(review_flow(s, repo_path=repo_path))
+        return _print_flow(review_flow(s, repo_path=repo_path, source_scan_repo=source_scan))
     _run(go)
 
 
@@ -347,6 +350,8 @@ def run_mr(config: str | None = ConfigOpt, image: str | None = ImageOpt, mr_url:
            instructions_file: str | None = InstructionsOpt,
            fix_when: str = typer.Option("on_success", "--fix-when", envvar="MRSENTRY_FIX_WHEN",
                                         help="on_success | manual: how the generated child fix job runs."),
+           source_scan: bool = typer.Option(False, "--source-scan", envvar="MRSENTRY_SOURCE_SCAN",
+                                            help="Scan the whole repository's dependencies with OSV-Scanner."),
            child_image: str = typer.Option("", "--child-image", envvar="MRSENTRY_IMAGE",
                                            help="Docker image for the generated fix job."),
            verbose: bool = VerboseOpt) -> None:
@@ -358,7 +363,8 @@ def run_mr(config: str | None = ConfigOpt, image: str | None = ImageOpt, mr_url:
                                          extra={"ecr.image": image}), verbose, model), instructions_file)
         from .flows import run_mr_flow
 
-        return _print_flow(run_mr_flow(s, repo_path=repo_path, child_image=child_image, fix_when=fix_when))
+        return _print_flow(run_mr_flow(s, repo_path=repo_path, child_image=child_image, fix_when=fix_when,
+                                       source_scan=source_scan))
     _run(go)
 
 

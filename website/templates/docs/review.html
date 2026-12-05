@@ -53,6 +53,9 @@
   <li><b>Cap.</b> At most <code>review.max_inline_comments</code> inline comments are posted, highest severity first. The rest go into the overview.</li>
 </ol>
 
+<h2 id="style">Comment style</h2>
+<p>Comments are short bullet points by default, so they can be scanned in a few seconds: <b>Problem</b>, <b>Impact</b> and <b>Fix</b>. The overview summary is bullets too. If the model writes a paragraph anyway, mrsentry splits it into bullets without changing the words. Set <code>review.comment_style: prose</code> to get paragraphs instead.</p>
+
 <h2 id="suggestions">Suggestions</h2>
 <p>When the model can write a drop-in replacement for the commented lines, mrsentry posts a GitLab <code>suggestion</code> block, so the fix can be applied with one click. Fixes that can't be applied directly are shown as plain code. Turn this off with <code>review.suggestions: false</code>.</p>
 

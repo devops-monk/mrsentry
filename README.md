@@ -411,6 +411,7 @@ In CI, `CI_SERVER_URL`, `CI_PROJECT_ID` and `CI_MERGE_REQUEST_IID` are picked up
 | `review.summarizer` | `MRSENTRY_REVIEW__SUMMARIZER` | bool | `true` | Run a critic pass that removes noise and duplicates. |
 | `review.incremental` | `MRSENTRY_REVIEW__INCREMENTAL` | bool | `true` | Skip files whose diff is identical to the last reviewed one. |
 | `review.suggestions` | `MRSENTRY_REVIEW__SUGGESTIONS` | bool | `true` | Emit GitLab ```suggestion``` blocks when safe. |
+| `review.comment_style` | `MRSENTRY_REVIEW__COMMENT_STYLE` | Literal | `"bullets"` | How review comments and the summary are written: bullets (short points: problem, impact, fix) or prose (paragraphs). |
 | `review.guidelines` | `MRSENTRY_REVIEW__GUIDELINES` | list | `["bundled:general", "bundled:java", "bundled:python", "bundled:typescript", "repo:.mrsentry/guidelines.yml"]` | Guideline packs: `bundled:<name>`, `repo:<path>` or an absolute path. |
 | `review.extra_instructions` | `MRSENTRY_REVIEW__EXTRA_INSTRUCTIONS` | str |  | Free-text team instructions appended to the prompt. |
 | `review.language` | `MRSENTRY_REVIEW__LANGUAGE` | str | `"English"` | Language used for comments. |
