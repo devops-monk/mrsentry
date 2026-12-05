@@ -34,6 +34,7 @@ class PackageRow:
     where: str = ""               # the manifest or lockfile the package is declared in
     origin: str = ""              # "direct dependency" or which direct dependency pulls it in
     paths: list[str] = field(default_factory=list)
+    latest: str = ""              # newest release on the registry ("" = not looked up)
     files: set[str] = field(default_factory=set)
 
     @property
@@ -86,7 +87,7 @@ def _origin(vm) -> str:
     return f"**transitive**, pulled in by {shown}"
 
 
-def _rows(scan: ScanResult) -> list[PackageRow]:
+def package_rows(scan: ScanResult) -> list[PackageRow]:
     m = scan.mapping
     rows: list[PackageRow] = []
     if m is not None and (m.mappings or m.unmapped):
@@ -112,7 +113,10 @@ def _rows(scan: ScanResult) -> list[PackageRow]:
             fixed, note = fixing_version(ver, vs)
             fp = next((v.file_path for v in vs if v.file_path), "")
             rows.append(PackageRow(pkg, ver, vs, fixed, note, f"`{fp}`" if fp else "",
-                                   "not traced (no dependency tree available)", [], {fp} if fp else set()))
+                                   "not traced (no dependency tree available)", [], files={fp} if fp else set()))
+    for r in rows:
+        eco = r.vulns[0].ecosystem if r.vulns else ""
+        r.latest = scan.latest.get(f"{eco}:{r.package}", "")
     rows.sort(key=lambda r: (-r.severity.rank, -r.cve_count, r.package))
     return rows
 
@@ -170,13 +174,15 @@ def scan_markdown(scan: ScanResult, *, max_rows: int = 30, changed: set[str] | N
         lines.append(f"> {scan.stale_reason}")
     for a in scan.actions:
         lines.append(f"> • {a}")
-    rows = _rows(scan)
+    rows = package_rows(scan)
     lines += ["", f"{SEV_EMOJI['critical']} Critical: **{c['critical']}** · {SEV_EMOJI['high']} High: "
                   f"**{c['high']}** (threshold: {scan.min_severity.value}+)"
                   + (f" · in **{len(rows)}** package(s)" if rows else ""), ""]
     if rows:
-        lines += ["| Severity | Package | Installed | Comes from | Fixed in | Vulnerabilities |",
-                  "|---|---|---|---|---|---|"]
+        show_latest = any(r.latest for r in rows)
+        head = "| Severity | Package | Installed | Comes from | Fixed in |"
+        head += (" Latest release |" if show_latest else "") + " Vulnerabilities |"
+        lines += [head, "|---|---|---|---|---|" + ("---|" if show_latest else "") + "---|"]
         for r in rows[:max_rows]:
             if r.fixed_in:
                 fixed = f"**{r.fixed_in}**" + (f"<br><sub>{r.fix_note}</sub>" if r.fix_note else "")
@@ -185,7 +191,8 @@ def scan_markdown(scan: ScanResult, *, max_rows: int = 30, changed: set[str] | N
             mark = "<br>🆕 changed in this MR" if changed and (r.files & changed) else ""
             comes = r.origin + (f"<br><sub>{r.where}</sub>" if r.where else "") + mark
             lines.append(f"| {SEV_EMOJI[r.severity.value]} {r.severity.value} | `{r.package}` | {r.installed} | "
-                         f"{comes.replace('|', '/')} | {fixed} | {_summary_cell(r)} |")
+                         f"{comes.replace('|', '/')} | {fixed} | " + (f"{r.latest or '—'} | " if show_latest else "")
+                         + f"{_summary_cell(r)} |")
         if len(rows) > max_rows:
             lines.append(f"| | … {len(rows) - max_rows} more package(s) | | | | |")
         lines.append("")
@@ -198,6 +205,8 @@ def scan_markdown(scan: ScanResult, *, max_rows: int = 30, changed: set[str] | N
                 lines.append(f"- **Comes from:** {r.origin}" + (f" ({r.where})" if r.where else ""))
             fix = f"upgrade to `{r.fixed_in}`" if r.fixed_in else "no fixed version is available yet"
             lines.append("- **Fix:** " + fix + (f" ({r.fix_note})" if r.fix_note else ""))
+            if r.latest:
+                lines.append(f"- **Latest release:** `{r.latest}`")
             lines += ["", "**Vulnerabilities**", ""]
             shown = _unique(r.vulns)
             lines += [_cve_line(r, v) for v in shown[:MAX_CVES_PER_PACKAGE]]
@@ -217,6 +226,10 @@ def scan_markdown(scan: ScanResult, *, max_rows: int = 30, changed: set[str] | N
                 lines.append(f"<sub>ℹ️ {n}</sub>")
     else:
         lines.append(f"No {scan.min_severity.value}+ vulnerabilities found.")
+    if scan.images:
+        from ..deps.images import images_markdown
+
+        lines += ["", *images_markdown(scan.images)]
     if scan.ignored:
         lines.append(f"<sub>Ignored by policy: {', '.join(i for i, _ in scan.ignored[:10])}</sub>")
     return "\n".join(lines)

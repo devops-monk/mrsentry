@@ -23,6 +23,17 @@
 </ul>
 <p>A separate, optional <b>repair agent</b> can run build and test commands when a vulnerability fix fails to build. Its commands are limited to an allowlist and run inside a sandbox: see <a href="#programs">below</a> and the <a href="security.html">Security model</a>.</p>
 
+<h3 id="mcp">For your IDE agent: <code>mrsentry mcp</code></h3>
+<p>Add mrsentry as an MCP server (stdio) to Claude Code, Cursor or Copilot and the agent gets these tools. The last three read dependency files and public registries only, so they cost no model tokens:</p>
+<div class="table-wrap"><table>
+  <tr><th>Tool</th><th>What it returns</th></tr>
+  <tr><td><code>review</code>, <code>rules</code></td><td>A review of your local branch, and the active review rules.</td></tr>
+  <tr><td><code>dependency_vulnerabilities</code></td><td>The vulnerability table: installed and fixed versions, which direct dependency pulls each one in, latest release, CVE details.</td></tr>
+  <tr><td><code>package_latest_version</code></td><td>The newest release of a package on Maven Central, npm or PyPI. Use it instead of the model's memory of versions.</td></tr>
+  <tr><td><code>container_images</code></td><td>Images named in the build files and whether a newer tag exists.</td></tr>
+</table></div>
+<pre><code>claude mcp add mrsentry -- mrsentry mcp</code></pre>
+
 <h2 id="programs">2. Programs on your machine or runner</h2>
 <div class="table-wrap"><table>
   <tr><th>Program</th><th>Used for</th><th>Needed?</th><th>How you get it</th></tr>

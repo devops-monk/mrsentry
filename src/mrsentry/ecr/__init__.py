@@ -107,6 +107,8 @@ class ScanResult:
     vulnerabilities: list[Vulnerability] = field(default_factory=list)
     ignored: list[tuple[str, str]] = field(default_factory=list)
     mapping: Any = None                # deps.MappingResult, attached later
+    images: list[Any] = field(default_factory=list)        # deps.images.ImageUpdate found in the build files
+    latest: dict[str, str] = field(default_factory=dict)   # "ecosystem:package" -> newest release on the registry
     min_severity: Severity = Severity.high
 
     # ---- views -----------------------------------------------------------------------------------------

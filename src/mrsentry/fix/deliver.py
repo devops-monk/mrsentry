@@ -12,6 +12,7 @@ from ..gitlab import GitLabClient
 from ..repo import Repo
 from ..report.security import scan_markdown
 from . import FixResult
+from .outcome import build_outcome, outcome_markdown
 
 log = logging.getLogger(__name__)
 FIX_MARK = "<!-- mrsentry:fix fp={fp} -->"
@@ -34,15 +35,18 @@ def _scan_origin(scan: ScanResult) -> str:
 
 
 def commit_message(res: FixResult, scan: ScanResult) -> str:
-    lines = [f"fix(security): remediate {len({i for c in res.changes for i in c.ids})} vulnerabilities in "
-             f"{scan.repository}", ""]
+    n = len({i for c in res.changes for i in c.ids})
+    lines = [f"fix(security): remediate {n} vulnerabilities in {scan.repository}" if n else
+             f"chore(deps): update container image tags in {scan.repository}", ""]
     for c in res.changes:
         lines.append(f"- {c.package} {c.from_version or '?'} -> {c.to_version} ({c.kind}; {c.because()})")
+    for i in res.image_updates:
+        lines.append(f"- image {i.repo} {i.tag} -> {i.newer} ({i.file})")
     lines += ["", f"Image: {scan.image_uri}", "", f"Mrsentry-Fix: {res.fingerprint}"]
     return "\n".join(lines)
 
 
-def mr_description(res: FixResult, scan: ScanResult, extra: str = "") -> str:
+def mr_description(res: FixResult, scan: ScanResult, extra: str = "", *, allow_major: bool = False) -> str:
     kinds = {"direct": "direct upgrade", "pin": "pinned transitive", "parent": "upgraded parent"}
     lines = [f"## 🛡️ mrsentry: {'dependency' if scan.kind == 'source' else 'container'} vulnerability fix", "",
              f"Remediates **High/Critical** findings for {_target(scan)} "
@@ -51,10 +55,16 @@ def mr_description(res: FixResult, scan: ScanResult, extra: str = "") -> str:
     for c in res.changes:
         how = kinds.get(c.kind, c.kind) + (f" (brings `{c.via}` to a fixed version)" if c.via else "")
         lines.append(f"| `{c.package}` | {c.from_version or '—'} → **{c.to_version}** | {how} | {c.because()} |")
-    lines.append("")
+    lines += ["", *outcome_markdown(build_outcome(res, scan, allow_major=allow_major)), ""]
+    if res.image_updates:
+        lines += ["### 🐳 Container image tags updated", "", "| Image | From → To | File |", "|---|---|---|"]
+        lines += [f"| `{i.repo}` | {i.tag} → **{i.newer}** | `{i.file}:{i.line}` |" for i in res.image_updates]
+        lines += ["", "<sub>Tags only: same flavour and major version. Image contents are not scanned.</sub>", ""]
     v = res.verify
     if v is None:
         lines.append("⚪ Verification not run.")
+    elif v.ok and not res.changes:
+        lines.append("⚪ Image tags only: there is no dependency graph to re-resolve or build to run.")
     elif v.ok:
         lines.append("✅ **Verified**: dependency graph re-resolved, target versions confirmed"
                      + (", build/tests passed." if not v.command_failures else "."))
@@ -81,6 +91,8 @@ def mr_description(res: FixResult, scan: ScanResult, extra: str = "") -> str:
 
 def _title(res: FixResult, scan: ScanResult, needs_human: bool) -> str:
     ids = sorted({i for c in res.changes for i in c.ids})
+    if not res.changes and res.image_updates:
+        return ("Draft: " if needs_human else "") + f"Update {len(res.image_updates)} container image tag(s)"
     t = f"Security: upgrade {len(res.changes)} dependenc{'y' if len(res.changes) == 1 else 'ies'} " \
         f"({', '.join(ids[:3])}{'…' if len(ids) > 3 else ''})"
     return ("Draft: " if needs_human else "") + t
@@ -94,7 +106,7 @@ def deliver_new_mr(gl: GitLabClient, project: dict, repo: Repo, res: FixResult, 
     branch = f"{family}-{res.fingerprint}"
     needs_human = cfg.draft_mr or not (res.verify and res.verify.ok)
     title = _title(res, scan, needs_human)
-    desc = mr_description(res, scan)
+    desc = mr_description(res, scan, allow_major=s.fix.allow_major_upgrades)
     labels = list(cfg.labels) + (["mrsentry::needs-human"] if needs_human else [])
     if s.dry_run:
         return f"(dry-run) would open MR {branch} -> {base}"
@@ -133,7 +145,7 @@ def deliver_existing_mr(gl: GitLabClient, project: dict, mr: dict, repo: Repo, r
         patch = repo.git("diff", "--", *res.changed_files)
         body = (f"🛡️ mrsentry found fixable vulnerabilities, but this MR comes from a fork so the fix cannot be "
                 f"pushed. Apply this patch:\n\n<details><summary>patch</summary>\n\n```diff\n{patch[:60000]}\n```\n"
-                f"</details>\n\n" + mr_description(res, scan))
+                f"</details>\n\n" + mr_description(res, scan, allow_major=s.fix.allow_major_upgrades))
         gl.create_note(pid, iid, body)
         return f"posted patch on !{iid} (fork MR)"
     protected = {b.get("name") for b in gl.protected_branches(pid)}
@@ -154,7 +166,7 @@ def deliver_existing_mr(gl: GitLabClient, project: dict, mr: dict, repo: Repo, r
         raise
     gl.create_note(pid, iid, f"🛡️ Pushed `{res.commit_sha[:10]}` to `{source}` fixing "
                              f"{len({i for c in res.changes for i in c.ids})} vulnerabilities.\n\n"
-                   + mr_description(res, scan))
+                   + mr_description(res, scan, allow_major=s.fix.allow_major_upgrades))
     try:
         gl.update_mr(pid, iid, add_labels=",".join(cfg.labels))
     except GitLabError:

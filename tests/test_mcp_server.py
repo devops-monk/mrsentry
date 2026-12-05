@@ -42,7 +42,8 @@ def test_list_rules_includes_metadata(tmp_path):
 def test_server_speaks_mcp_over_stdio(tmp_path):
     subprocess.run(["git", "init", "-q", "-b", "main", str(tmp_path)], check=True)
     names, outs = asyncio.run(session_calls(tmp_path, [("rules", {"repo_path": str(tmp_path)})]))
-    assert names == ["review", "rules"]
+    assert names == ["container_images", "dependency_vulnerabilities", "package_latest_version", "review",
+                     "rules"]
     assert "JAVA-001" in outs[0]
 
 

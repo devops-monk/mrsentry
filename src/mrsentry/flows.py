@@ -369,6 +369,28 @@ def source_scan(s: Settings, repo_root: Path):
     return scan
 
 
+def latest_versions(scan, s: Settings) -> dict[str, str]:
+    """Newest release of each vulnerable package, from the public registries. Best effort, no model involved."""
+    from .fix.registry import Registry
+
+    pkgs = sorted({(v.ecosystem, v.package) for v in scan.vulnerabilities
+                   if v.ecosystem in ("maven", "npm", "pypi")})
+    out: dict[str, str] = {}
+    if not pkgs:
+        return out
+    reg = Registry(s.fix.registry_mirrors, timeout=8.0)
+    try:
+        for eco, pkg in pkgs[:60]:
+            ver = reg.latest(eco, pkg)
+            if ver:
+                out[f"{eco}:{pkg}"] = ver
+    except Exception as e:  # never fail a scan because a registry was unreachable
+        log.debug("latest-version lookup stopped: %s", e)
+    finally:
+        reg.close()
+    return out
+
+
 def scan_and_map(s: Settings, repo_root: Path | None, image: str | None = None, scan_report: str | None = None,
                  use_source_scan: bool = False):
     """Run the ECR scan, scan the source with OSV-Scanner, or load a report; map findings to code dependencies."""
@@ -386,6 +408,15 @@ def scan_and_map(s: Settings, repo_root: Path | None, image: str | None = None, 
         graphs, notes = discover(repo_root, env_keep=set(s.fix.build_env_passthrough))
         scan.mapping = map_vulnerabilities(scan.vulnerabilities, graphs, allow_major=s.fix.allow_major_upgrades)
         scan.mapping.notes += notes
+    if s.ecr.lookup_latest:
+        scan.latest = latest_versions(scan, s)
+        if repo_root is not None:
+            from .deps.images import check_images, find_images
+
+            try:
+                scan.images = check_images(find_images(repo_root), allow_major=s.fix.allow_major_upgrades)
+            except Exception as e:  # image tags are a bonus; never fail the scan over them
+                log.debug("image check skipped: %s", e)
     return scan
 
 
@@ -402,6 +433,28 @@ def scan_flow(s: Settings, *, repo_path: str | None = None, image: str | None = 
     if _fails(scan.max_severity(), s.output.fail_on):
         res.exit_code = 1
     return res
+
+
+def apply_image_updates(s: Settings, root: Path, scan, fix) -> None:
+    """Bump newer image tags in the working tree so they ride along in the same fix MR."""
+    import hashlib
+
+    from .deps.images import apply_updates
+    from .fix import VerifyOutcome
+
+    ups = [i for i in scan.images if i.newer] if s.fix.update_images else []
+    if not ups:
+        return
+    files = apply_updates(root, ups)
+    if not files:
+        return
+    fix.image_updates = ups
+    fix.changed_files += [f for f in files if f not in fix.changed_files]
+    fix.fingerprint = hashlib.sha1((fix.fingerprint + "|".join(f"{i.ref}>{i.newer}" for i in ups)).encode()
+                                   ).hexdigest()[:12]
+    if fix.nothing_to_do:
+        fix.nothing_to_do = False
+        fix.verify = VerifyOutcome(ok=True)   # tag-only change: there is no dependency graph to re-resolve
 
 
 def fix_flow(s: Settings, *, mode: str | None = None, repo_path: str | None = None,
@@ -448,6 +501,7 @@ def fix_flow(s: Settings, *, mode: str | None = None, repo_path: str | None = No
         llm = make_llm(s) if s.fix.allow_llm_repair else None
         fix = run_fix(repo.path, scan, s, llm)
         res.fix = fix
+        apply_image_updates(s, repo.path, scan, fix)
         if fix.nothing_to_do:
             res.messages.append("no automatically fixable vulnerabilities")
         elif mode == "existing-mr":
@@ -455,6 +509,18 @@ def fix_flow(s: Settings, *, mode: str | None = None, repo_path: str | None = No
             fix.delivered = deliver_existing_mr(gl, project, ctx.mr, repo, fix, scan, s, expected_head=expected_head)
         else:
             fix.delivered = deliver_new_mr(gl, project, repo, fix, scan, s)
+        if s.notify.fix and not s.dry_run:
+            from .fix.outcome import build_outcome
+            from .notify import fix_alert
+
+            link = fix.delivered if (fix.delivered or "").startswith("http") else ""
+            alert = fix_alert(s.notify, project=s.gitlab.project or scan.repository,
+                              outcome=build_outcome(fix, scan, allow_major=s.fix.allow_major_upgrades),
+                              mr_url=link, verified=bool(fix.verify and fix.verify.ok),
+                              needs_human=s.fix.draft_mr, images=fix.image_updates)
+            note = notify(s.notify, alert)
+            if note:
+                res.messages.append(note)
         res.artifacts = write_artifacts(
             s.output.dir, s.output.formats, scan=scan.to_json(), overview_md=scan.to_markdown(),
             dotenv={**scan.dotenv(), "MRSENTRY_FIX_DELIVERED": fix.delivered or "",

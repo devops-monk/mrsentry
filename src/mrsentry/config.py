@@ -194,6 +194,8 @@ class NotifyConfig(_Model):
     min_severity: Severity = Field(Severity.critical, description="Notify about findings and CVEs at or above this.")
     review: bool = Field(True, description="Notify from MR reviews, once per new finding or CVE.")
     scheduled: bool = Field(True, description="Send a digest from scheduled scans when such CVEs exist.")
+    fix: bool = Field(True, description="Send a message when a fix run opens or updates a fix MR (or finds "
+                      "vulnerabilities it cannot fix): what the MR fixes, what stays, and the MR link.")
     timeout_s: float = Field(10.0, description="Webhook timeout.")
 
 
@@ -239,6 +241,9 @@ class ECRConfig(_Model):
         "latest-pushed", description="How to pick the image when no tag/digest is given.")
     tag_filter: str = Field("", description="Regex limiting candidate tags for latest-pushed/semver.")
     min_severity: Severity = Field(Severity.high, description="Lowest vulnerability severity to act on.")
+    lookup_latest: bool = Field(True, description="Look up the newest release of each vulnerable package on its "
+                                "public registry (Maven Central, npm, PyPI) and show it in the report. A plain HTTP "
+                                "request per package: no model, no tokens. Failures are ignored.")
     freshness_max_age: str = Field("24h", description="Findings older than this are considered stale.")
     on_stale: OnStale = Field(OnStale.rescan, description="rescan (BASIC only, then local), local (Trivy/Grype), "
                               "warn, or fail when findings are stale or missing.")
@@ -273,6 +278,9 @@ class FixConfig(_Model):
                                    "(maven, gradle, npm, yarn, pnpm, poetry, uv, pip). Empty = skip build.")
     verify_timeout_s: int = Field(1800, description="Timeout for each verify command.")
     allow_llm_repair: bool = Field(True, description="Let the LLM edit code when a bump breaks verification.")
+    update_images: bool = Field(True, description="Also bump container image tags named in Dockerfiles, compose files, "
+                                "CI files and Gradle/Maven Jib settings to the newest tag of the same flavour and "
+                                "major version, in the same fix MR. Needs ecr.lookup_latest.")
     max_repair_iterations: int = Field(3, description="Max LLM repair rounds.")
     shell_mode: Literal["verify-only", "allowlist"] = Field(
         "verify-only", description="What the repair agent's run_shell may run. verify-only: exactly the failing "

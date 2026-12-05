@@ -52,6 +52,7 @@ class FixResult:
     mode: str = ""
     commit_sha: str = ""
     nothing_to_do: bool = False
+    image_updates: list = field(default_factory=list)   # deps.images.ImageUpdate bumped in this run
 
     @property
     def changes(self) -> list[Change]:

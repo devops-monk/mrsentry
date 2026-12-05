@@ -19,6 +19,7 @@ log = logging.getLogger(__name__)
 
 SEV_EMOJI = {"critical": "🔴", "high": "🟠", "medium": "🟡", "low": "🔵", "info": "⚪"}
 MAX_LINES = 8
+MAX_SECTION_LINES = 12
 
 
 @dataclass
@@ -27,6 +28,7 @@ class Alert:
     lines: list[str] = field(default_factory=list)
     url: str = ""
     link_text: str = "Open merge request"
+    sections: list[tuple[str, list[str]]] = field(default_factory=list)   # (heading, lines), shown in order
 
 
 def webhook_url(cfg: NotifyConfig, env: dict[str, str] | None = None) -> str:
@@ -44,8 +46,32 @@ def kind_of(url: str) -> str:
     return "generic"
 
 
+def _clip(text: str, n: int) -> str:
+    return text if len(text) <= n else text[:n - 1] + "…"
+
+
+def _slack_blocks(a: Alert) -> list[dict[str, Any]]:
+    blocks: list[dict[str, Any]] = [{"type": "header", "text": {"type": "plain_text", "text": _clip(a.title, 150)}}]
+    for heading, lines in a.sections:
+        body = "\n".join(f"• {ln}" for ln in lines[:MAX_SECTION_LINES])
+        if len(lines) > MAX_SECTION_LINES:
+            body += f"\n_… and {len(lines) - MAX_SECTION_LINES} more, see the merge request_"
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": _clip(f"*{heading}*\n{body}", 2900)}})
+    if a.url:
+        blocks.append({"type": "actions", "elements": [{"type": "button", "style": "primary",
+                       "text": {"type": "plain_text", "text": _clip(a.link_text, 70)}, "url": a.url}]})
+    return blocks
+
+
 def payload(kind: str, a: Alert) -> dict[str, Any]:
-    lines = a.lines[:MAX_LINES] + ([f"… and {len(a.lines) - MAX_LINES} more"] if len(a.lines) > MAX_LINES else [])
+    if a.sections and kind == "slack":
+        return {"text": a.title, "blocks": _slack_blocks(a)}   # `text` is the notification preview
+    if a.sections:
+        lines = [x for h, ls in a.sections for x in [f"**{h}**", *[f"- {ln}" for ln in ls[:MAX_SECTION_LINES]]]]
+        a = Alert(a.title, lines, a.url, a.link_text)
+        a.lines = lines
+    cap = 40 if a.sections else MAX_LINES
+    lines = a.lines[:cap] + ([f"… and {len(a.lines) - cap} more"] if len(a.lines) > cap else [])
     if kind == "slack":
         text = f"*{a.title}*\n" + "\n".join(f"• {ln}" for ln in lines)
         if a.url:
@@ -129,3 +155,37 @@ def notify(cfg: NotifyConfig, alert: Alert | None, *, transport: httpx.BaseTrans
     except RuntimeError as e:
         log.warning("notification failed: %s", e)
         return f"notification failed: {e}"
+
+
+def fix_alert(cfg: NotifyConfig, *, project: str, outcome: Any, mr_url: str, verified: bool | None,
+              needs_human: bool = False, images: list[Any] | None = None) -> Alert | None:
+    """The message for a fix run: what the MR fixes, what it cannot, and the MR link."""
+    def line(it: Any, fixed: bool) -> str:
+        e = SEV_EMOJI.get(it.severity, "⚪")
+        ids = ", ".join(it.ids[:3]) + (f" +{len(it.ids) - 3}" if len(it.ids) > 3 else "")
+        if fixed:
+            return f"{e} `{it.package}` {it.installed} → *{it.target}* ({ids})"
+        return f"{e} `{it.package}` {it.installed} ({ids}): {it.note}"
+
+    fixed = [i for i in outcome.fixed if Severity.parse(i.severity).rank >= cfg.min_severity.rank]
+    left = [i for i in outcome.remaining if Severity.parse(i.severity).rank >= cfg.min_severity.rank]
+    images = images or []
+    if not fixed and not left and not images:
+        return None
+    if mr_url and (fixed or images):
+        state = "✅ verified, ready to review" if verified else "⚠️ needs a human: verification failed or not run"
+        title = f"🛡️ mrsentry: fix MR for {project}"
+        sections = [("Status", [state + (" (draft)" if needs_human and verified else "")])]
+    else:
+        title = f"🛡️ mrsentry: no automatic fix for {project}"
+        sections = []
+    if fixed:
+        sections.append((f"Fixed by this MR: {len(fixed)} package(s), "
+                         f"{len({c for i in fixed for c in i.ids})} CVE(s)", [line(i, True) for i in fixed]))
+    if images:
+        sections.append((f"Container image tags updated: {len(images)}",
+                         [f"🐳 `{i.repo}` {i.tag} → *{i.newer}* (`{i.file}`)" for i in images]))
+    if left:
+        sections.append((f"Not fixed: {len(left)} package(s), {len({c for i in left for c in i.ids})} CVE(s)",
+                         [line(i, False) for i in left]))
+    return Alert(title, [], mr_url, "Open fix merge request" if mr_url else "", sections)

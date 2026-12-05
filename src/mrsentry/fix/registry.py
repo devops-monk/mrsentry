@@ -96,6 +96,29 @@ class Registry:
         except httpx.HTTPError:
             return None
 
+    def latest(self, ecosystem: str, package: str) -> str | None:
+        """The newest stable release of a package on its public registry, or None if it cannot be found."""
+        b = self.base.get(ecosystem)
+        if not b:
+            return None
+        if ecosystem == "npm":
+            d = self._get_json(f"{b}/{package.replace('/', '%2F')}/latest")
+            return d.get("version") if d else None
+        if ecosystem == "pypi":
+            d = self._get_json(f"{b}/pypi/{package}/json")
+            return (d or {}).get("info", {}).get("version") or None
+        if ecosystem == "maven" and ":" in package:
+            g, a = package.split(":", 1)
+            xml = self._get_text(f"{b}/{g.replace('.', '/')}/{a}/maven-metadata.xml")
+            if not xml:
+                return None
+            stable = [v for v in re.findall(r"<version>([^<]+)</version>", xml) if not Ver(v).pre]
+            if stable:
+                return max(stable, key=Ver)
+            m = re.search(r"<release>([^<]+)</release>", xml) or re.search(r"<latest>([^<]+)</latest>", xml)
+            return m.group(1) if m else None
+        return None
+
     def parent_upgrade(self, ecosystem: str, parent: str, parent_version: str, child: str, child_target: str,
                        allow_major: bool, max_candidates: int = 25) -> str | None:
         """Smallest newer version of `parent` whose dependency on `child` admits `child_target`."""

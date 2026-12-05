@@ -440,6 +440,7 @@ In CI, `CI_SERVER_URL`, `CI_PROJECT_ID` and `CI_MERGE_REQUEST_IID` are picked up
 | `ecr.tag_strategy` | `MRSENTRY_ECR__TAG_STRATEGY` | Literal | `"latest-pushed"` | How to pick the image when no tag/digest is given. |
 | `ecr.tag_filter` | `MRSENTRY_ECR__TAG_FILTER` | str |  | Regex limiting candidate tags for latest-pushed/semver. |
 | `ecr.min_severity` | `MRSENTRY_ECR__MIN_SEVERITY` | Severity | `"high"` | Lowest vulnerability severity to act on. |
+| `ecr.lookup_latest` | `MRSENTRY_ECR__LOOKUP_LATEST` | bool | `true` | Look up the newest release of each vulnerable package on its public registry (Maven Central, npm, PyPI) and show it in the report. A plain HTTP request per package: no model, no tokens. Failures are ignored. |
 | `ecr.freshness_max_age` | `MRSENTRY_ECR__FRESHNESS_MAX_AGE` | str | `"24h"` | Findings older than this are considered stale. |
 | `ecr.on_stale` | `MRSENTRY_ECR__ON_STALE` | OnStale | `"rescan"` | rescan (BASIC only, then local), local (Trivy/Grype), warn, or fail when findings are stale or missing. |
 | `ecr.local_scanner` | `MRSENTRY_ECR__LOCAL_SCANNER` | Literal | `"trivy"` | Scanner used for local fallback. |
@@ -455,6 +456,7 @@ In CI, `CI_SERVER_URL`, `CI_PROJECT_ID` and `CI_MERGE_REQUEST_IID` are picked up
 | `fix.verify` | `MRSENTRY_FIX__VERIFY` | dict |  | Verification command per ecosystem (maven, gradle, npm, yarn, pnpm, poetry, uv, pip). Empty = skip build. |
 | `fix.verify_timeout_s` | `MRSENTRY_FIX__VERIFY_TIMEOUT_S` | int | `1800` | Timeout for each verify command. |
 | `fix.allow_llm_repair` | `MRSENTRY_FIX__ALLOW_LLM_REPAIR` | bool | `true` | Let the LLM edit code when a bump breaks verification. |
+| `fix.update_images` | `MRSENTRY_FIX__UPDATE_IMAGES` | bool | `true` | Also bump container image tags named in Dockerfiles, compose files, CI files and Gradle/Maven Jib settings to the newest tag of the same flavour and major version, in the same fix MR. Needs ecr.lookup_latest. |
 | `fix.max_repair_iterations` | `MRSENTRY_FIX__MAX_REPAIR_ITERATIONS` | int | `3` | Max LLM repair rounds. |
 | `fix.shell_mode` | `MRSENTRY_FIX__SHELL_MODE` | Literal | `"verify-only"` | What the repair agent's run_shell may run. verify-only: exactly the failing verify commands, nothing else. allowlist: any command whose executable is in shell_allowlist (looser: arguments are not checked). |
 | `fix.shell_allowlist` | `MRSENTRY_FIX__SHELL_ALLOWLIST` | list | `["mvn", "./mvnw", "gradle", "./gradlew", "npm", "pnpm", "yarn", "poetry", "uv", "pytest", "tsc"]` | Executables the repair agent may run when shell_mode is allowlist. Interpreters (python, node, java, npx, pip) are left out on purpose: `python -c` runs anything. |
@@ -485,6 +487,7 @@ In CI, `CI_SERVER_URL`, `CI_PROJECT_ID` and `CI_MERGE_REQUEST_IID` are picked up
 | `notify.min_severity` | `MRSENTRY_NOTIFY__MIN_SEVERITY` | Severity | `"critical"` | Notify about findings and CVEs at or above this. |
 | `notify.review` | `MRSENTRY_NOTIFY__REVIEW` | bool | `true` | Notify from MR reviews, once per new finding or CVE. |
 | `notify.scheduled` | `MRSENTRY_NOTIFY__SCHEDULED` | bool | `true` | Send a digest from scheduled scans when such CVEs exist. |
+| `notify.fix` | `MRSENTRY_NOTIFY__FIX` | bool | `true` | Send a message when a fix run opens or updates a fix MR (or finds vulnerabilities it cannot fix): what the MR fixes, what stays, and the MR link. |
 | `notify.timeout_s` | `MRSENTRY_NOTIFY__TIMEOUT_S` | float | `10.0` | Webhook timeout. |
 | `output.dir` | `MRSENTRY_OUTPUT__DIR` | str | `"mrsentry-out"` | Directory for JSON/SARIF/CodeQuality/dotenv artifacts. |
 | `output.formats` | `MRSENTRY_OUTPUT__FORMATS` | list | `["json", "codequality", "dotenv", "markdown"]` | Artifacts to write: json, markdown, sarif, codequality, dotenv. |
