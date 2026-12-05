@@ -249,6 +249,12 @@ class ECRConfig(_Model):
         return v
 
 
+def _default_ro_binds() -> list[str]:
+    from .tools.isolation import DEFAULT_RO_BINDS  # lazy, like the other .tools imports in this module
+
+    return list(DEFAULT_RO_BINDS)
+
+
 class FixConfig(_Model):
     enabled: bool = Field(True, description="Allow the fix step.")
     mode: Literal["new-mr", "existing-mr"] = Field("new-mr", description="Open a new MR or push into the MR.")
@@ -262,10 +268,32 @@ class FixConfig(_Model):
     verify_timeout_s: int = Field(1800, description="Timeout for each verify command.")
     allow_llm_repair: bool = Field(True, description="Let the LLM edit code when a bump breaks verification.")
     max_repair_iterations: int = Field(3, description="Max LLM repair rounds.")
+    shell_mode: Literal["verify-only", "allowlist"] = Field(
+        "verify-only", description="What the repair agent's run_shell may run. verify-only: exactly the failing "
+        "verify commands, nothing else. allowlist: any command whose executable is in shell_allowlist (looser: "
+        "arguments are not checked).")
     shell_allowlist: list[str] = Field(
-        default_factory=lambda: ["mvn", "./mvnw", "gradle", "./gradlew", "npm", "npx", "pnpm", "yarn", "node",
-                                 "python", "python3", "pip", "poetry", "uv", "pytest", "tsc", "java", "javac"],
-        description="Executables the repair agent may run.")
+        default_factory=lambda: ["mvn", "./mvnw", "gradle", "./gradlew", "npm", "pnpm", "yarn", "poetry", "uv",
+                                 "pytest", "tsc"],
+        description="Executables the repair agent may run when shell_mode is allowlist. Interpreters (python, node, "
+        "java, npx, pip) are left out on purpose: `python -c` runs anything.")
+    sandbox: Literal["auto", "bwrap", "off"] = Field(
+        "auto", description="OS-level isolation (bubblewrap, Linux) for commands the repair agent runs. auto: use "
+        "it when available, otherwise warn and rely on shell_mode alone. bwrap: require it; without it the agent "
+        "gets no shell. off: never.")
+    sandbox_network: bool = Field(False, description="Allow network inside the sandbox. Off by default: the verify "
+                                  "step has already fetched dependencies, so re-running the build works offline.")
+    sandbox_ro_binds: list[str] = Field(
+        default_factory=_default_ro_binds, description="Paths visible read-only inside the sandbox "
+        "(dependency caches, toolchains installed under $HOME). The rest of $HOME is hidden.")
+    sandbox_rw_binds: list[str] = Field(
+        default_factory=list, description="Paths writable inside the sandbox, for tools that must write to a "
+        "cache (e.g. ~/.gradle). A build can then alter that cache, so add only what you need.")
+    protected_paths: list[str] = Field(
+        default_factory=lambda: [".gitlab-ci.yml", ".gitlab", ".github", ".circleci", "Jenkinsfile", ".mrsentry.yml",
+                                 ".mrsentry"],
+        description="Files and directories the repair agent may not write, so it can't change CI that later "
+        "runs with secrets.")
     build_env_passthrough: list[str] = Field(
         default_factory=list, description="Env var names passed to build tools despite secret scrubbing (e.g. "
         "NEXUS_USER, NEXUS_PASSWORD, NPM_TOKEN used by settings.xml/.npmrc). GitLab/AWS/LLM creds never pass.")

@@ -18,7 +18,7 @@ from ..ecr import ScanResult
 from ..errors import FixError, LLMError
 from ..llm import LLM
 from ..review.prompts import REPAIR_SYSTEM
-from ..tools import Sandbox, build_tools
+from ..tools import Sandbox, build_tools, isolation
 from . import editors
 from .editors import Change
 from .registry import Registry
@@ -170,11 +170,43 @@ def _still_vulnerable(m: VulnMapping) -> bool:
     return False
 
 
+def repair_sandbox(root: Path, cfg: FixConfig, outcome: VerifyOutcome) -> tuple[Sandbox, bool]:
+    """The repair agent's sandbox, and whether it may have a shell at all.
+
+    Layers: (1) exact-command mode, so the model picks no command line; (2) bubblewrap isolation when available
+    (no network, no $HOME, checkout-only writes); (3) protected CI/config paths. With sandbox=bwrap and no working
+    bubblewrap the shell is withheld rather than run unisolated."""
+    sb = Sandbox(root, max_output_chars=20_000, timeout_s=30, shell_timeout_s=cfg.verify_timeout_s,
+                 shell_allowlist=cfg.shell_allowlist, protected=tuple(cfg.protected_paths))
+    if cfg.shell_mode == "verify-only":
+        cmds: dict[str, list[str]] = {}
+        for cmd, pdir, _ in outcome.command_failures:
+            try:
+                key = shlex.join(shlex.split(cmd))
+            except ValueError:
+                continue
+            if pdir not in cmds.setdefault(key, []):
+                cmds[key].append(pdir)
+        sb.shell_commands = cmds
+    if cfg.sandbox == "off":
+        return sb, True
+    if isolation.available():
+        iso = isolation.Isolation(root, network=cfg.sandbox_network, ro_binds=tuple(cfg.sandbox_ro_binds),
+                                  rw_binds=tuple(cfg.sandbox_rw_binds))
+        sb.wrap = iso.argv
+        return sb, True
+    if cfg.sandbox == "bwrap":
+        log.warning("fix.sandbox=bwrap but bubblewrap is not usable here: the repair agent gets no shell")
+        return sb, False
+    log.warning("bubblewrap is not available: the repair agent runs commands without OS isolation (limited by "
+                "fix.shell_mode=%s only)", cfg.shell_mode)
+    return sb, True
+
+
 def repair(root: Path, llm: LLM, cfg: FixConfig, outcome: VerifyOutcome, changes: list[Change],
            env_keep: set[str]) -> tuple[bool, str, set[str]]:
-    sb = Sandbox(root, max_output_chars=20_000, timeout_s=30, shell_timeout_s=cfg.verify_timeout_s,
-                 shell_allowlist=cfg.shell_allowlist)
-    tools = build_tools(sb, {"read", "write", "shell"})
+    sb, shell_ok = repair_sandbox(root, cfg, outcome)
+    tools = build_tools(sb, {"read", "write", "shell"} if shell_ok else {"read", "write"})
     change_list = "\n".join(f"- {c.package}: {c.from_version} -> {c.to_version} ({c.kind}; {c.because()})"
                             for c in changes)
     def render(fs: list[tuple[str, str, str]]) -> str:
@@ -183,9 +215,11 @@ def repair(root: Path, llm: LLM, cfg: FixConfig, outcome: VerifyOutcome, changes
     failures = render(outcome.command_failures)
     summary = ""
     for i in range(cfg.max_repair_iterations):
+        rerun = ("Re-run the failing command with run_shell to confirm." if shell_ok else
+                 "run_shell is unavailable; verification is re-run for you when you finish.")
         user = (f"Dependency upgrades applied:\n{change_list}\n\nVerification failed (attempt {i + 1}/"
                 f"{cfg.max_repair_iterations}):\n{failures[-12000:]}\n\nFix the code so verification passes. "
-                f"Re-run the failing command with run_shell to confirm.")
+                f"{rerun}")
         try:
             out = llm.structured("fix_repair", [{"role": "system", "content": REPAIR_SYSTEM},
                                                 {"role": "user", "content": user}], RepairOutput,

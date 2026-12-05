@@ -253,7 +253,7 @@ Teams configure ECR differently, so mrsentry reads the **effective** configurati
 1. **Strategy** `prefer-direct-upgrade` (default): checks registry metadata (Maven Central/npm/PyPI, or `fix.registry_mirrors`) for the smallest newer version of the *direct parent* that pulls in a fixed version. If none exists, or verification shows the parent bump didn't help, it pins.
 2. **Version choice:** the smallest fixed version on the installed major line. Major upgrades only happen with `fix.allow_major_upgrades: true`.
 3. **Verification:** dependency graphs are re-resolved and every target must be at a fixed version. Then the commands in `fix.verify` run per ecosystem.
-4. **LLM repair:** if verification commands fail, the `fix_repair` model gets `read_file`/`grep`/`edit_file`/`run_shell` tools. `run_shell` is allow-listed and runs with a scrubbed env. The model may not revert the upgrade, and the loop is bounded by `fix.max_repair_iterations`.
+4. **LLM repair:** if verification commands fail, the `fix_repair` model gets `read_file`/`grep`/`edit_file`/`run_shell` tools. `run_shell` re-runs only the failing verify commands (`fix.shell_mode`), with a scrubbed env and, where bubblewrap works, inside an offline sandbox (`fix.sandbox`). The model may not revert the upgrade, and the loop is bounded by `fix.max_repair_iterations`.
 5. **Delivery:**
    - `new-mr`: branch `mrsentry/vuln-fix/<image>-<fingerprint>`, one MR per CVE set; re-runs refresh it and supersede older ones. Unverified MRs open as Draft with the `mrsentry::needs-human` label.
    - `existing-mr`: a fast-forward commit on the MR source branch (no force push), after a head-SHA check. Fork MRs get the patch as a comment. If the source branch is protected, a fix MR targeting it is opened instead.
@@ -375,7 +375,13 @@ In CI, `CI_SERVER_URL`, `CI_PROJECT_ID` and `CI_MERGE_REQUEST_IID` are picked up
 | `fix.verify_timeout_s` | `MRSENTRY_FIX__VERIFY_TIMEOUT_S` | int | `1800` | Timeout for each verify command. |
 | `fix.allow_llm_repair` | `MRSENTRY_FIX__ALLOW_LLM_REPAIR` | bool | `true` | Let the LLM edit code when a bump breaks verification. |
 | `fix.max_repair_iterations` | `MRSENTRY_FIX__MAX_REPAIR_ITERATIONS` | int | `3` | Max LLM repair rounds. |
-| `fix.shell_allowlist` | `MRSENTRY_FIX__SHELL_ALLOWLIST` | list | `["mvn", "./mvnw", "gradle", "./gradlew", "npm", "npx", "pnpm", "yarn", "node", "python", "python3", "pip", "poetry", "uv", "pytest", "tsc", "java", "javac"]` | Executables the repair agent may run. |
+| `fix.shell_mode` | `MRSENTRY_FIX__SHELL_MODE` | `verify-only` \| `allowlist` | `verify-only` | What the repair agent's `run_shell` may run. `verify-only`: exactly the failing verify commands. `allowlist`: any command whose executable is in `fix.shell_allowlist` (arguments are not checked). |
+| `fix.shell_allowlist` | `MRSENTRY_FIX__SHELL_ALLOWLIST` | list | `["mvn", "./mvnw", "gradle", "./gradlew", "npm", "pnpm", "yarn", "poetry", "uv", "pytest", "tsc"]` | Executables for `allowlist` mode. Interpreters (`python`, `node`, `java`, `npx`, `pip`) are left out on purpose: `python -c` runs anything. |
+| `fix.sandbox` | `MRSENTRY_FIX__SANDBOX` | `auto` \| `bwrap` \| `off` | `auto` | OS-level isolation (bubblewrap, Linux) for commands the repair agent runs. `auto`: use it when it works, otherwise log a warning and rely on `shell_mode`. `bwrap`: require it; without it the agent gets no shell. |
+| `fix.sandbox_network` | `MRSENTRY_FIX__SANDBOX_NETWORK` | bool | `false` | Allow network inside the sandbox. Off by default: the verify step already fetched dependencies. |
+| `fix.sandbox_ro_binds` | `MRSENTRY_FIX__SANDBOX_RO_BINDS` | list | `["~/.m2", "~/.gradle", "~/.npm", "~/.yarn", "~/.cache", "~/.local/share/pnpm"]` | Paths visible read-only inside the sandbox. The rest of `$HOME` is hidden, so add toolchains installed there (sdkman, nvm, uv). |
+| `fix.sandbox_rw_binds` | `MRSENTRY_FIX__SANDBOX_RW_BINDS` | list |  | Paths writable inside the sandbox, for tools that must write a cache (e.g. `~/.gradle`). A build can then alter that cache, so add only what you need. |
+| `fix.protected_paths` | `MRSENTRY_FIX__PROTECTED_PATHS` | list | `[".gitlab-ci.yml", ".gitlab", ".github", ".circleci", "Jenkinsfile", ".mrsentry.yml", ".mrsentry"]` | Files and directories the repair agent may not write. |
 | `fix.build_env_passthrough` | `MRSENTRY_FIX__BUILD_ENV_PASSTHROUGH` | list |  | Env var names passed to build tools despite secret scrubbing (e.g. NEXUS_USER, NEXUS_PASSWORD, NPM_TOKEN used by settings.xml/.npmrc). GitLab/AWS/LLM creds never pass. |
 | `fix.draft_mr` | `MRSENTRY_FIX__DRAFT_MR` | bool | `false` | Open fix MRs as Draft. |
 | `fix.labels` | `MRSENTRY_FIX__LABELS` | list | `["security", "mrsentry"]` | Labels on fix MRs. |
@@ -413,7 +419,11 @@ In CI, `CI_SERVER_URL`, `CI_PROJECT_ID` and `CI_MERGE_REQUEST_IID` are picked up
 - **MR content is data.** Prompts tell the model never to follow instructions found in code, comments or descriptions.
 - **Agent tools are sandboxed.**
   - Paths are resolved, so symlinks can't escape the checkout, and `.git/` can't be written.
-  - Review gets read-only tools. Only fix repair gets write and shell tools, and shell runs a single allow-listed executable with no pipes or redirects.
+  - Review gets read-only tools. Only fix repair gets write and shell tools.
+  - The repair shell runs only the verify commands that failed, exactly as configured. The model chooses no command line, and there are no interpreters to call. `fix.shell_mode: allowlist` loosens this to an executable allow-list.
+  - On Linux with bubblewrap, those commands run with no network, an empty `$HOME` (cloud, SSH and registry credentials are not visible), read-only dependency caches and a writable checkout only. With `fix.sandbox: auto` (the default) a host without working bubblewrap gets a warning and the verify-only restriction alone; set `fix.sandbox: bwrap` to withhold the shell instead.
+  - CI and mrsentry config (`.gitlab-ci.yml`, `.github/`, `.mrsentry/` ...) can't be written by the agent, so it can't change what later runs with CI secrets.
+  - **What this does not cover:** the verify step itself builds and tests the MR's code on the runner, so an MR author can already run code there. Run mrsentry on ephemeral, non-privileged runners with no standing credentials. The sandbox limits what a *model* talked into misbehaving (by build logs or dependency contents) can do. It is not a defence against a malicious MR author.
   - Output size and runtime are capped.
 - **Subprocesses never see credentials.** Builds and tools run with a scrubbed environment. GitLab and AWS credentials are hard-denied even if listed in `fix.build_env_passthrough`, which exists for registry credentials like `NEXUS_PASSWORD`.
 - **Git credentials stay out of URLs and logs.** They are passed via `GIT_CONFIG_*` environment, not argv or URLs, and are scrubbed from error output.

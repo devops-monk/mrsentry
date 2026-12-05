@@ -75,6 +75,13 @@ class Sandbox:
     timeout_s: int = 20
     shell_timeout_s: int = 1800
     shell_allowlist: list[str] = field(default_factory=list)
+    # Exact-command mode: {command line: [directories to run it in]}. When set, run_shell runs only these commands
+    # (the failing verify commands) and `shell_allowlist` is ignored. None = allow-list mode.
+    shell_commands: dict[str, list[str]] | None = None
+    # Wraps an argv for OS-level isolation (see tools.isolation); None = run directly.
+    wrap: Callable[[list[str], Path], list[str]] | None = None
+    # Files/dirs the agent may not write, so a poisoned model can't edit CI config that later runs with secrets.
+    protected: tuple[str, ...] = ()
     changed: set[str] = field(default_factory=set)
     log: list[dict] = field(default_factory=list)
 
@@ -90,6 +97,12 @@ class Sandbox:
         relp = p.relative_to(self.root)
         if for_write and (relp.parts[:1] == (".git",)):
             raise ToolError("writing inside .git is not allowed")
+        if for_write:
+            rp = relp.as_posix()
+            for prot in self.protected:
+                prot = prot.rstrip("/")
+                if rp == prot or rp.startswith(prot + "/"):
+                    raise ToolError(f"{rp} is protected (CI and mrsentry config cannot be changed by the agent)")
         return p
 
     def rel(self, p: Path) -> str:
@@ -294,26 +307,41 @@ def build_tools(sb: Sandbox, toolsets: set[str]) -> ToolRegistry:
             raise ToolError(f"cannot parse command: {e}") from e
         if not argv:
             raise ToolError("empty command")
-        if any(tok in command for tok in ("`", "$(", ">", "<", "|", ";", "&&", "||")):
-            raise ToolError("shell operators are not allowed; run one command at a time")
-        if argv[0] not in sb.shell_allowlist:
-            raise ToolError(f"{argv[0]!r} is not allowed. Allowed: {', '.join(sb.shell_allowlist)}")
+        if sb.shell_commands is not None:
+            dirs = sb.shell_commands.get(shlex.join(argv))
+            if dirs is None:
+                raise ToolError("only these exact commands can be run: " + "; ".join(sb.shell_commands))
+        else:
+            if any(tok in command for tok in ("`", "$(", ">", "<", "|", ";", "&&", "||")):
+                raise ToolError("shell operators are not allowed; run one command at a time")
+            if argv[0] not in sb.shell_allowlist:
+                raise ToolError(f"{argv[0]!r} is not allowed. Allowed: {', '.join(sb.shell_allowlist)}")
+            dirs = [""]
         t = min(int(timeout_s or sb.shell_timeout_s), sb.shell_timeout_s)
-        try:
-            p = subprocess.run(argv, cwd=sb.root, capture_output=True, text=True, timeout=t, env=scrubbed_env())
-        except FileNotFoundError:
-            return f"exit=127\n{argv[0]}: command not found"
-        except subprocess.TimeoutExpired:
-            return f"exit=124\ncommand timed out after {t}s"
-        out = (p.stdout or "") + ("\n[stderr]\n" + p.stderr if p.stderr else "")
-        # Keep the tail: build errors are usually at the end.
-        if len(out) > sb.max_output_chars:
-            out = "... [head truncated]\n" + out[-sb.max_output_chars:]
-        return f"exit={p.returncode}\n{out}"
+        parts: list[str] = []
+        code = 0
+        for d in dirs:
+            cwd = sb.resolve(d or ".")
+            full = sb.wrap(argv, cwd) if sb.wrap else argv
+            try:
+                p = subprocess.run(full, cwd=cwd, capture_output=True, text=True, timeout=t, env=scrubbed_env())
+            except FileNotFoundError:
+                return f"exit=127\n{argv[0]}: command not found"
+            except subprocess.TimeoutExpired:
+                return f"exit=124\ncommand timed out after {t}s"
+            out = (p.stdout or "") + ("\n[stderr]\n" + p.stderr if p.stderr else "")
+            # Keep the tail: build errors are usually at the end.
+            if len(out) > sb.max_output_chars:
+                out = "... [head truncated]\n" + out[-sb.max_output_chars:]
+            code = code or p.returncode
+            parts.append(f"[in {d or '.'}]\n{out}" if len(dirs) > 1 else out)
+        return f"exit={code}\n" + "\n".join(parts)
 
     if "shell" in toolsets:
-        tools.append(Tool("run_shell", "Run ONE allow-listed command (build/test tools) in the repo root. "
-                          "No pipes or redirects. Returns exit code and output tail.",
+        what = ("Re-run one of these exact commands (the failing verification): "
+                + "; ".join(sb.shell_commands) + "." if sb.shell_commands else
+                "Run ONE allow-listed command (build/test tools) in the repo root. No pipes or redirects.")
+        tools.append(Tool("run_shell", f"{what} Returns exit code and output tail.",
                           {"type": "object", "properties": {"command": {"type": "string"},
                                                             "timeout_s": {"type": "integer"}},
                            "required": ["command"]}, run_shell, "shell"))
