@@ -11,7 +11,10 @@ dependencies = [
   "httpx>=0.27",
   "pyyaml>=6.0",
   "jinja2>=3.1",
-  "litellm[mcp]>=1.40",   # recent litellm imports `mcp` on the completion path; it is only an extra
+  # litellm ships breaking internals in minor releases (1.x never bumps major), so the range is capped at the
+  # newest minor we tested. Raise the cap after running the suite on the new version. `[mcp]`: recent litellm
+  # imports `mcp` on the completion path, but declares it only as an extra.
+  "litellm[mcp]>=1.60,<1.113",
   "boto3>=1.34",
   "tomlkit>=0.12",
   "packaging>=23.0",
