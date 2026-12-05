@@ -148,7 +148,8 @@ def notify(cfg: NotifyConfig, alert: Alert | None, *, transport: httpx.BaseTrans
         return ""
     try:
         send(url, alert, timeout=cfg.timeout_s, transport=transport)
-        return f"sent a {kind_of(url)} notification ({len(alert.lines)} item(s))"
+        n = len(alert.lines) or sum(len(ls) for _, ls in alert.sections)
+        return f"sent a {kind_of(url)} notification ({n} item(s))"
     except httpx.HTTPError as e:  # the message may contain the URL, which is the credential
         log.warning("notification failed: %s", type(e).__name__)
         return f"notification failed: could not reach the webhook ({type(e).__name__})"

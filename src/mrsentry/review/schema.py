@@ -77,6 +77,15 @@ class GuideChange(BaseModel):
     detail: str = Field("", description="One or two sentences: what it does and why it matters.")
 
 
+class RequirementCheck(BaseModel):
+    requirement: str = Field(..., description="One requirement or acceptance criterion from the linked ticket, in "
+                             "your own short words.")
+    status: Literal["met", "partial", "missing", "unclear"] = Field(
+        ..., description="met = the change clearly does it; partial = only part of it; missing = nothing in the "
+        "change does it; unclear = the summaries and file list do not show enough to say.")
+    evidence: str = Field("", description="Where in the change (file or area), or why it is missing. One sentence.")
+
+
 class ReviewerGuide(BaseModel):
     key_changes: list[GuideChange] = Field(default_factory=list, description="2-6 logical changes, most important "
                                            "first. Group related files.")
@@ -84,3 +93,6 @@ class ReviewerGuide(BaseModel):
                                     "most carefully, and why.")
     diagram: str = Field("", description="Mermaid `flowchart` of how the changed parts interact, or empty.")
     mr_description: str = Field("", description="Only when asked: a merge-request description in markdown.")
+    requirements: list[RequirementCheck] = Field(
+        default_factory=list, description="Only when linked tickets are given: each requirement of the ticket and "
+        "whether this change delivers it. Empty otherwise.")

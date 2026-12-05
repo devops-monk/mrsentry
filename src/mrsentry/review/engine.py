@@ -390,7 +390,9 @@ class ReviewEngine:
                                              diagram_rule=prompts.GUIDE_DIAGRAM if want_diagram else
                                              "Leave `diagram` empty.",
                                              describe_rule=prompts.GUIDE_DESCRIBE if describe else
-                                             "Leave `mr_description` empty.")
+                                             "Leave `mr_description` empty.",
+                                             requirements_rule=prompts.GUIDE_REQUIREMENTS if issues else
+                                             "Leave `requirements` empty.")
         listing = "\n".join(f"- {f.path} (+{f.added}/-{f.removed}{', new' if f.new_file else ''}"
                              f"{', deleted' if f.deleted_file else ''})" for f in files[:150])
         found = "\n".join(f"- {a.finding.severity.value}: {a.finding.title} ({a.finding.file})"

@@ -21,7 +21,7 @@ def _esc(s: str) -> str:
 
 
 def guide_markdown(g) -> str:
-    if not (g.key_changes or g.review_focus):
+    if not (g.key_changes or g.review_focus or g.requirements):
         return ""
     lines = ["### 🧭 Reviewer guide", ""]
     if g.key_changes:
@@ -32,6 +32,13 @@ def guide_markdown(g) -> str:
         lines.append("")
     if g.review_focus:
         lines += ["**Look closely at:**", *[f"- {_esc(x)}" for x in g.review_focus], ""]
+    if g.requirements:
+        icon = {"met": "✅ met", "partial": "🟡 partial", "missing": "❌ missing", "unclear": "❔ unclear"}
+        lines += ["### 📋 Requirements check", "", "| Requirement | Status | Evidence |", "|---|---|---|"]
+        lines += [f"| {_esc(r.requirement)} | {icon.get(r.status, r.status)} | {_esc(r.evidence)} |"
+                  for r in g.requirements]
+        lines += ["", "<sub>Judged from the file summaries and findings, not a line-by-line trace. "
+                      "A ✅ is a good sign, not a proof.</sub>", ""]
     if g.diagram:
         lines += ["<details><summary>How the changed parts fit together</summary>", "", "```mermaid", g.diagram,
                   "```", "", "</details>", ""]

@@ -118,3 +118,39 @@ def test_maven_latest_skips_pre_releases():
     reg = Registry()
     reg.http = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, text=xml)))
     assert reg.latest("maven", "org.apache.logging.log4j:log4j-core") == "2.25.4"
+
+
+def test_partial_fix_is_reported_as_still_affected():
+    vulns = [v("CVE-A", "org.yaml:snakeyaml", "1.26", "1.31", Severity.high),
+             v("CVE-B", "org.yaml:snakeyaml", "1.26", "2.0", Severity.high)]
+    scan = ScanResult(image_uri="", repository="demo", tag="", digest="", profile=ScanProfile(), source="osv",
+                      kind="source", vulnerabilities=vulns)
+    g = parse_gradle_tree("compileClasspath\n\\--- org.yaml:snakeyaml:1.26\n", "", "build.gradle")
+    scan.mapping = map_vulnerabilities(vulns, [g], allow_major=False)
+    res = FixResult()
+    res.applied = [(PlannedGroup(g, [Change("org.yaml:snakeyaml", "1.26", "1.31", "direct", ["CVE-A"])]), [])]
+    o = build_outcome(res, scan)
+    assert [i.ids for i in o.fixed] == [["CVE-A"]]
+    assert o.remaining[0].ids == ["CVE-B"] and "fixed in 2.0" in o.remaining[0].note
+    assert "Not fixed by this MR: 1 package(s), 1 CVE(s)" in "\n".join(outcome_markdown(o))
+
+
+def test_requirements_check_renders_and_missing_jira_is_explained():
+    from mrsentry.config import IssuesConfig
+    from mrsentry.issues import linked_issues
+    from mrsentry.report import guide_markdown as render_guide
+    from mrsentry.review.schema import RequirementCheck, ReviewerGuide
+
+    g = ReviewerGuide(requirements=[
+        RequirementCheck(requirement="Guests cannot pay by invoice", status="met", evidence="OrderManager.createOrder"),
+        RequirementCheck(requirement="Cancel before shipping", status="missing", evidence="no cancel method")])
+    md = render_guide(g)
+    assert "Requirements check" in md and "✅ met" in md and "❌ missing" in md
+
+    class GL:
+        def mr_closes_issues(self, *a):
+            return []
+
+    issues, notes = linked_issues(IssuesConfig(gitlab=False), GL(), 1,
+                                  {"iid": 1, "title": "SCRUM-5 orders", "source_branch": "x"}, jira=None)
+    assert issues == [] and any("SCRUM-5" in n and "not configured" in n for n in notes)

@@ -9,7 +9,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from ..report.security import PackageRow, package_rows
+from ..config import Severity
+from ..deps.versions import Ver
+from ..report.security import PackageRow, package_rows, unresolved_at
 
 if TYPE_CHECKING:
     from ..ecr import ScanResult
@@ -63,9 +65,20 @@ def build_outcome(res: FixResult, scan: ScanResult, *, allow_major: bool = False
             continue
         how = f"upgrade parent `{c.package}` to {c.to_version}" if c.via else \
             ("pinned" if c.kind == "pin" else "upgraded")
-        left = f"; {r.fix_note}" if r.fix_note and "no published fix" in r.fix_note else ""
-        out.fixed.append(Item(r.package, r.installed, c.to_version if not c.via else r.fixed_in or c.to_version,
-                              sev, ids, how + left))
+        target = c.to_version if not c.via else r.fixed_in or c.to_version
+        left = unresolved_at(target, r.vulns)
+        left_ids = {v.id for v, _ in left}
+        done = [i for i in ids if i not in left_ids]
+        if done:
+            out.fixed.append(Item(r.package, r.installed, target, sev, done, how))
+        if left:
+            nxt = max((n for _, n in left if n), key=Ver, default="")
+            why = (f"still affected after the upgrade to {target}: fixed in {nxt} (a major upgrade; "
+                   "fix.allow_major_upgrades is off)") if nxt else \
+                f"still affected after the upgrade to {target}: no fixed version has been published yet"
+            out.remaining.append(Item(r.package, target, "", max((v.severity.value for v, _ in left),
+                                                                  key=lambda s: Severity.parse(s).rank),
+                                      sorted(left_ids), why))
     return out
 
 

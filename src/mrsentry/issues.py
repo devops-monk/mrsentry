@@ -112,6 +112,10 @@ def linked_issues(cfg: IssuesConfig, gl: GitLabClient, project_id: int | str, mr
         except Exception as e:
             notes.append(f"could not read linked GitLab issues: {str(e)[:160]}")
     keys = jira_keys(cfg, mr.get("title", ""), mr.get("source_branch", ""), mr.get("description") or "")
+    if keys and jira is None:
+        what = "JIRA_API_TOKEN" if cfg.jira_url else "issues.jira_url (or JIRA_URL), JIRA_USER and JIRA_API_TOKEN"
+        notes.append(f"Jira ticket(s) {', '.join(keys[:3])} are named in this MR, but Jira is not configured: set "
+                     f"{what} so the review can check the change against them")
     if keys and jira is not None:
         for key in keys[:cfg.max_issues]:
             try:
@@ -120,6 +124,7 @@ def linked_issues(cfg: IssuesConfig, gl: GitLabClient, project_id: int | str, mr
                 notes.append(f"could not read Jira {key}: {str(e)[:160]}")
                 continue
             if not data:
+                notes.append(f"Jira {key} was not found, or the token cannot see it")
                 continue
             f = data.get("fields") or {}
             body = _text(f.get("description"))

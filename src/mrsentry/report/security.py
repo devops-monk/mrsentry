@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from ..deps.versions import choose_fix, max_version
+from ..deps.versions import Ver, candidates, choose_fix, max_version
 from ..review.publisher import SEV_EMOJI
 
 if TYPE_CHECKING:
@@ -71,6 +71,22 @@ def fixing_version(installed: str, vulns: list[Vulnerability]) -> tuple[str, str
     return max_version(per_cve), ", ".join(notes)
 
 
+def unresolved_at(version: str, vulns: list[Vulnerability]) -> list[tuple[Vulnerability, str]]:
+    """CVEs that are still present at `version`, each with the lowest version that would fix it ("" = none).
+
+    A version fixes a CVE if it reaches a fixed version of its own major line, or the highest fix (so a major
+    upgrade is not assumed to be needed when a later 1.x release fixes it)."""
+    cur = Ver(version)
+    out = []
+    for v in vulns:
+        fixes = [Ver(c) for c in candidates(v.fixed_version)]
+        if fixes and any(cur >= f and (cur.major == f.major or cur >= max(fixes)) for f in fixes):
+            continue
+        higher = sorted(f for f in fixes if f > cur)
+        out.append((v, higher[0].raw if higher else ""))
+    return out
+
+
 def _origin(vm) -> str:
     """Where a vulnerable package comes from: a direct dependency, or the direct dependency that pulls it in."""
     if vm.graph is None:
@@ -95,6 +111,12 @@ def package_rows(scan: ScanResult) -> list[PackageRow]:
             row = PackageRow(vm.package, vm.installed, vm.vulns)
             computed, note = fixing_version(vm.installed, vm.vulns)
             row.fixed_in, row.fix_note = vm.target_version or computed, ("" if vm.target_version else note)
+            left = unresolved_at(row.fixed_in, vm.vulns) if row.fixed_in else []
+            if left:
+                ids = sorted({v.id for v, _ in left})
+                row.fix_note = (row.fix_note + "; " if row.fix_note else "") + \
+                    f"still affected by {', '.join(ids[:2])}{f' +{len(ids) - 2}' if len(ids) > 2 else ''} " \
+                    f"(needs {max((n for _, n in left if n), key=Ver, default='a newer release')})"
             row.origin = _origin(vm)
             row.paths = [p for p in vm.path_strings() if " → " in p][:3]
             if vm.graph is not None:
