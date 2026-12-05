@@ -216,7 +216,8 @@ def _find_dep_blocks(xml: str, group: str, artifact: str) -> list[re.Match]:
 
 def _indent_at(xml: str, pos: int) -> str:
     line_start = xml.rfind("\n", 0, pos) + 1
-    return re.match(r"[ \t]*", xml[line_start:]).group(0)
+    m = re.match(r"[ \t]*", xml[line_start:])
+    return m.group(0) if m else ""
 
 
 def _set_property(xml: str, prop: str, value: str) -> tuple[str, bool]:

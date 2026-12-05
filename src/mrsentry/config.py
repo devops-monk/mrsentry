@@ -405,7 +405,7 @@ def env_overrides(environ: dict[str, str] | None = None) -> dict:
             node = node.setdefault(p, {})
         node[path[-1]] = value
     # Convenience / CI-native variables.
-    conv = {}
+    conv: dict[str, Any] = {}
     if environ.get("MRSENTRY_GITLAB_TOKEN"):
         conv.setdefault("gitlab", {})["token"] = environ["MRSENTRY_GITLAB_TOKEN"]
     if environ.get("MRSENTRY_CONFIG_DRY_RUN"):

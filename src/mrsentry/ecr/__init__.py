@@ -508,10 +508,10 @@ class ECRScanner:
                 continue
             if self.cfg.include_os_packages == "ignore" and v.ecosystem == "os":
                 continue
-            ig = next((i for i in ignores if (i.id == v.id or i.id in v.related) and
-                       (not i.package or i.package == v.package)), None)
-            if ig:
-                res.ignored.append((v.id, ig.reason))
+            hit = next((i for i in ignores if (i.id == v.id or i.id in v.related) and
+                        (not i.package or i.package == v.package)), None)
+            if hit:
+                res.ignored.append((v.id, hit.reason))
                 continue
             key = (v.id, v.package, v.version, v.file_path)
             if key in seen:

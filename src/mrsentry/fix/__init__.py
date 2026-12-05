@@ -87,7 +87,7 @@ def plan(mapping: MappingResult, cfg: FixConfig, registry: Registry | None) -> l
             change = Change(n.name, n.version, m.target_version, "direct", m.ids)
         elif cfg.strategy == "prefer-direct-upgrade" and registry is not None and m.paths:
             parents = {p[0] for p in m.paths if len(p) >= 2}
-            bumps = []
+            bumps: list[Change] = []
             for parent in parents:
                 v = registry.parent_upgrade(g.ecosystem, parent.name, parent.version, n.name, m.target_version,
                                             cfg.allow_major_upgrades)
@@ -143,7 +143,7 @@ def verify(root: Path, scan: ScanResult, cfg: FixConfig, env_keep: set[str],
     target_pkgs = {(m.ecosystem, m.package.lower()) for m in targets}
     remaining = sorted({f"{m.package} {m.installed}" for m in remap.mappings
                         if (m.ecosystem, m.package.lower()) in target_pkgs and _still_vulnerable(m)})
-    failures: list[tuple[str, str]] = []
+    failures: list[tuple[str, str, str]] = []
     managers = {(g.manager, g.project_dir) for g in graphs}
     for manager, pdir in sorted(managers):
         cmd = cfg.verify.get(manager) or (cfg.verify.get("node") if manager in ("npm", "yarn", "pnpm") else None) \

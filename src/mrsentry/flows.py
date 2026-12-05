@@ -96,7 +96,8 @@ def _carry_forward(review: ReviewResult, prev: dict, publisher: Publisher) -> No
         review.summary = prev.get("summary") or review.summary
         review.verdict = prev.get("verdict") or "comment"
     elif prev.get("verdict") == "request_changes" or review.verdict == "approve":
-        review.verdict = prev.get("verdict") if prev.get("verdict") != "approve" else "comment"
+        pv = prev.get("verdict")
+        review.verdict = pv if pv and pv != "approve" else "comment"
 
 
 def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any = None,
@@ -236,9 +237,9 @@ def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any =
                 state["description"] = review.description[:3000]
             publisher.upsert_overview(overview, state)
         res.review, res.publish = review, rep
+        top = review.max_severity() if review else None
         dotenv = {"MRSENTRY_REVIEW_FINDINGS": len(review.findings) if review else 0,
-                  "MRSENTRY_REVIEW_MAX_SEVERITY": (review.max_severity().value if review and review.max_severity()
-                                                   else "none"),
+                  "MRSENTRY_REVIEW_MAX_SEVERITY": top.value if top else "none",
                   "MRSENTRY_HEAD_IS_BOT_FIX": str(head_is_bot_fix(repo)).lower()}
         if scan_result is not None:
             dotenv.update(scan_result.dotenv())

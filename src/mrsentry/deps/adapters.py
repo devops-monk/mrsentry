@@ -14,6 +14,7 @@ import re
 import subprocess
 import tomllib
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -133,13 +134,13 @@ def pnpm_graph(root: Path, d: Path) -> Graph:
         name, ver = _pnpm_key(key)
         index[(name, ver)] = meta or {}
     importers = data.get("importers") or {".": data}
-    imp = importers.get(".") or next(iter(importers.values()), {})
+    imp: dict[str, Any] = importers.get(".") or next(iter(importers.values()), {})
     stack: list[tuple[str, str, Node | None]] = []
     for section in ("dependencies", "devDependencies", "optionalDependencies"):
         for name, spec in (imp.get(section) or {}).items():
-            ver = spec.get("version") if isinstance(spec, dict) else spec
-            if ver and not str(ver).startswith("link:"):
-                stack.append((name, _pnpm_ver(ver), None))
+            spec_ver = spec.get("version") if isinstance(spec, dict) else spec
+            if spec_ver and not str(spec_ver).startswith("link:"):
+                stack.append((name, _pnpm_ver(spec_ver), None))
     seen: set[tuple[str, str]] = set()
     while stack:
         name, ver, parent = stack.pop()

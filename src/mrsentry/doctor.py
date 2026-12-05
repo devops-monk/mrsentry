@@ -44,8 +44,8 @@ def run_doctor(s: Settings, *, offline: bool, llm_check: bool, echo: Callable[[s
 
         try:
             gl = gitlab_client(s)
-            v = gl.version()
-            res(True, "gitlab", f"{s.gitlab.url} v{v.get('version')}")
+            gl_ver = gl.version()
+            res(True, "gitlab", f"{s.gitlab.url} v{gl_ver.get('version')}")
             u = gl.current_user()
             res(True, "gitlab identity", f"@{u.get('username')} (bot={u.get('bot', False)})")
             info = gl.token_info()

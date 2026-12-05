@@ -10,6 +10,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 from ..config import ReviewConfig, Severity
 from ..diff import FileDiff, evidence_matches
@@ -223,7 +224,7 @@ class ReviewEngine:
 
         candidates = [f for fs, _ in outs for f in fs]
         unit_summaries = [s for _, s in outs if s]
-        fd_by_path = {}
+        fd_by_path: dict[str, FileDiff] = {}
         for it in items:
             fd_by_path.setdefault(it.fd.path, next((f for f in files if f.path == it.fd.path), it.fd))
         anchored = self._verify(candidates, fd_by_path, {it.fd.path: it.source for it in items}, result)
@@ -386,7 +387,7 @@ class ReviewEngine:
             file_lines = src.splitlines() if src else None
             actual = evidence_matches(fd, file_lines, f.start_line, f.side, f.evidence)
             if actual is None:
-                other = "old" if f.side == "new" else "new"
+                other: Literal["new", "old"] = "old" if f.side == "new" else "new"
                 alt = evidence_matches(fd, file_lines if other == "new" else None, f.start_line, other, f.evidence)
                 if alt is not None:
                     f.side, actual = other, alt  # type: ignore[assignment]
