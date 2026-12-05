@@ -18,9 +18,9 @@ def scan_markdown(scan: ScanResult, *, max_rows: int = 30) -> str:
     c = scan.counts()
     fresh = "⚠️ stale" if scan.stale else "✅ fresh"
     lines = [
-        "### 🔐 Dependency vulnerabilities" if scan.status == "imported" else "### 🔐 Container image vulnerabilities",
+        "### 🔐 Dependency vulnerabilities" if scan.kind == "source" else "### 🔐 Container image vulnerabilities",
         "",
-        (f"`{scan.repository}` · {scan.source} scan" if scan.status == "imported" else
+        (f"`{scan.repository}` · {scan.source} scan" if scan.kind == "source" else
          f"Image `{scan.repository}:{scan.tag}` (`{scan.digest[:19]}`) · ECR scanning: **{scan.profile.describe()}**")
         + f" · findings source: `{scan.source}` · last scan: {_fmt_dt(scan.scan_completed_at)} · {fresh}",
     ]

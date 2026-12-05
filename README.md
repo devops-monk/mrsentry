@@ -290,6 +290,48 @@ The same `ecr.min_severity`, `ecr.include_os_packages` and `ecr.ignore` rules ap
 the advisory group's score when present, otherwise its label, otherwise `medium`. Gradle projects need a
 `gradle.lockfile` (turn on dependency locking) or OSV-Scanner has nothing to read.
 
+## Measuring and tuning reviews
+
+**Eval cases.** Write what a good review must (or must not) say, then score the reviewer against it. A case is a code
+snippet plus expectations; see [`docs/examples/evals/design.yml`](docs/examples/evals/design.yml).
+
+```yaml
+cases:
+  - name: type-string if-chain should be flagged
+    file_path: src/main/java/Pricing.java
+    code: |
+      ...
+    expect: {find: true, min_severity: low, keywords: [strategy, polymorph], rule: ""}
+  - name: clean code is left alone
+    file_path: src/main/java/Money.java
+    code: |
+      ...
+    expect: {find: false, min_severity: high}
+```
+
+`mrsentry eval .mrsentry/evals` runs them through the real reviewer and prints **recall** (positive cases caught) and
+**clean** (clean cases left alone), plus token cost. Use `--min-recall` / `--min-clean` as a CI gate when you change a
+prompt, rule pack or model. `--no-ai` runs only cases marked `via: rule` or `via: secret` (decided by a pattern rule or
+the secret scan, no model call, no cost) and requires all of them to pass, so it is a free gate for your rule packs.
+
+**Rule metadata and triggers.** Rules can carry `owner`, `version`, `tags` and `keywords`. A rule with `keywords` is
+sent to the model only for files whose added lines contain one of them, so prompts stay small as packs grow. Keywords
+never switch off a deterministic `pattern`. `mrsentry guidelines list` shows what is active.
+
+**Shared rule packs.** `review.guidelines` accepts `https://host/pack.yml#sha256=<hex>`. The pin is mandatory and
+checked, and plain `http://` is refused, because the pack's text goes into the model's prompt. A changed file fails the
+run until someone reviews it and updates the pin; an unreachable one is skipped with a warning.
+
+**Review order.** Files are reviewed riskiest first: a sensitive path (auth, crypto, SQL, handlers...) and risky added
+code (command execution, deserialisation, string-built SQL, secrets, crypto, unsafe HTML) both raise a file's rank. The
+order is logged, so under a token budget the files that matter are reviewed.
+
+**Metrics.** Every review run writes `mrsentry-metrics.json` next to the other artifacts (duration, files, findings by
+severity, origin and rule, dropped findings, tokens, cost). `mrsentry metrics <dir-or-files>` rolls many runs up.
+
+**IDE agents.** `mrsentry mcp` serves `review` and `rules` over stdio. In Claude Code:
+`claude mcp add mrsentry -- mrsentry mcp`.
+
 ## Commands
 
 ```
@@ -306,6 +348,12 @@ mrsentry hook install    [--type pre-push|pre-commit] [--fail-on high] [--force]
 mrsentry threads         --mr-url URL            # exit 1 if open reviewer threads look unaddressed (merge gate)
 mrsentry clear           --mr-url URL            # remove all mrsentry notes/drafts from an MR
 mrsentry guidelines test [--repo-dir .]        # check pattern rules against their bad/good examples (no LLM)
+mrsentry guidelines list [--repo-dir .]        # active rules with owner, version, tags and keyword triggers
+mrsentry eval  [PATH] [--no-ai] [--min-recall 0.8] [--min-clean 0.9]   # score the reviewer against hand-written cases
+mrsentry metrics PATH...  [--json]              # roll up mrsentry-metrics.json files: time, tokens, cost, findings
+mrsentry mcp                                    # stdio MCP server (tools: review, rules) for IDE agents
+mrsentry tools install osv-scanner
+mrsentry scan|fix --source-scan | --scan-report FILE   # OSV-Scanner on the checkout, or a Trivy/Grype/OSV report
 mrsentry config show | validate | init | docs [--readme README.md [--check]]
 ```
 

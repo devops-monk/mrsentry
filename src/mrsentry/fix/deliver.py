@@ -22,13 +22,13 @@ def _slug(s: str) -> str:
 
 
 def _target(scan: ScanResult) -> str:
-    if scan.status == "imported":
+    if scan.kind == "source":
         return f"`{scan.repository}`"
     return f"image `{scan.repository}:{scan.tag}`"
 
 
 def _scan_origin(scan: ScanResult) -> str:
-    if scan.status == "imported":
+    if scan.kind == "source":
         return f"imported {scan.source} report"
     return f"ECR scanning: {scan.profile.describe()}"
 
@@ -44,7 +44,7 @@ def commit_message(res: FixResult, scan: ScanResult) -> str:
 
 def mr_description(res: FixResult, scan: ScanResult, extra: str = "") -> str:
     kinds = {"direct": "direct upgrade", "pin": "pinned transitive", "parent": "upgraded parent"}
-    lines = [f"## 🛡️ mrsentry: {'dependency' if scan.status == 'imported' else 'container'} vulnerability fix", "",
+    lines = [f"## 🛡️ mrsentry: {'dependency' if scan.kind == 'source' else 'container'} vulnerability fix", "",
              f"Remediates **High/Critical** findings for {_target(scan)} "
              f"({_scan_origin(scan)}, source `{scan.source}`).", "",
              "| Package | From → To | How | Fixes |", "|---|---|---|---|"]

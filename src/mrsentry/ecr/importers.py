@@ -173,4 +173,4 @@ def result_from(kind: str, vulns: list[Vulnerability], *, label: str, name: str 
     repo = re.sub(r"[^A-Za-z0-9._/-]+", "-", name).strip("-") or "source"
     return ScanResult(image_uri=f"{kind} report: {label}", repository=repo, tag="", digest="",
                       profile=ScanProfile(), source=kind, scan_completed_at=done or datetime.now(UTC),
-                      status="imported", vulnerabilities=vulns)
+                      status="imported", kind="source", vulnerabilities=vulns)

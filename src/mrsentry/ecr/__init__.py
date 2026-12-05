@@ -95,7 +95,8 @@ class ScanResult:
     tag: str
     digest: str
     profile: ScanProfile
-    source: str                        # ecr-basic | ecr-enhanced | trivy | grype
+    source: str                        # ecr-basic | ecr-enhanced | trivy | grype | osv
+    kind: str = "image"                # image (container image findings) | source (source tree / imported report)
     scan_completed_at: datetime | None = None
     db_updated_at: datetime | None = None
     pushed_at: datetime | None = None
@@ -133,9 +134,9 @@ class ScanResult:
 
     def summary_line(self) -> str:
         c = self.counts()
-        what = (self.repository if self.status == "imported"
+        what = (self.repository if self.kind == "source"
                 else f"{self.repository}:{self.tag or self.digest[:19]}")
-        how = (f"source {self.source}" if self.status == "imported"
+        how = (f"source {self.source}" if self.kind == "source"
                else f"{self.profile.describe()}; source {self.source}")
         return (f"scan: {what} [{how}{'; STALE' if self.stale else ''}] critical={c['critical']} high={c['high']} "
                 f"fixable={self.fixable_count()}")
@@ -149,7 +150,7 @@ class ScanResult:
     def to_json(self) -> dict:
         return {
             "image": self.image_uri, "repository": self.repository, "tag": self.tag, "digest": self.digest,
-            "profile": asdict(self.profile), "source": self.source, "status": self.status,
+            "profile": asdict(self.profile), "source": self.source, "kind": self.kind, "status": self.status,
             "scan_completed_at": self.scan_completed_at.isoformat() if self.scan_completed_at else None,
             "db_updated_at": self.db_updated_at.isoformat() if self.db_updated_at else None,
             "pushed_at": self.pushed_at.isoformat() if self.pushed_at else None,
@@ -168,7 +169,7 @@ class ScanResult:
             v["severity"] = Severity.parse(v["severity"])
             vulns.append(Vulnerability(**{k: v[k] for k in Vulnerability.__dataclass_fields__ if k in v}))
         r = cls(image_uri=d["image"], repository=d["repository"], tag=d.get("tag", ""), digest=d["digest"],
-                profile=ScanProfile(**d.get("profile", {})), source=d.get("source", ""),
+                profile=ScanProfile(**d.get("profile", {})), source=d.get("source", ""), kind=d.get("kind", "image"),
                 scan_completed_at=_dt(d.get("scan_completed_at")), db_updated_at=_dt(d.get("db_updated_at")),
                 pushed_at=_dt(d.get("pushed_at")), status=d.get("status", ""), stale=d.get("stale", False),
                 stale_reason=d.get("stale_reason", ""), actions=list(d.get("actions", [])), vulnerabilities=vulns,

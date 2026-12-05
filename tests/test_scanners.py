@@ -99,7 +99,7 @@ def test_source_scan_flow_filters_and_maps_to_the_repo(monkeypatch, tmp_path):
     s = Settings.model_validate({"ecr": {"min_severity": "critical"}})
     scan = flows.scan_and_map(s, tmp_path, use_source_scan=True)
     assert [v.id for v in scan.vulnerabilities] == ["CVE-2021-44228"]
-    assert scan.status == "imported" and scan.repository == tmp_path.name
+    assert scan.kind == "source" and scan.repository == tmp_path.name
     md = scan.to_markdown()
     assert "Dependency vulnerabilities" in md and "ECR scanning" not in md
     assert scan.summary_line().startswith(f"scan: {tmp_path.name} [source osv]")
@@ -122,10 +122,10 @@ def test_fix_mr_heading_says_dependency_for_source_scans():
     from mrsentry.fix import FixResult
     from mrsentry.fix.deliver import mr_description
 
-    def scan(status):
+    def scan(kind):
         return ScanResult(image_uri="x", repository="svc", tag="t", digest="", profile=ScanProfile(), source="osv",
-                          status=status)
+                          kind=kind)
 
     head = lambda st: mr_description(FixResult(), scan(st)).splitlines()[0]  # noqa: E731
-    assert head("imported").endswith("dependency vulnerability fix")
-    assert head("COMPLETE").endswith("container vulnerability fix")
+    assert head("source").endswith("dependency vulnerability fix")
+    assert head("image").endswith("container vulnerability fix")

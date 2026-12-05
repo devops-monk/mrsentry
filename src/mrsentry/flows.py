@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -104,6 +105,7 @@ def _carry_forward(review: ReviewResult, prev: dict, publisher: Publisher) -> No
 def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any = None,
                 publish: bool = True) -> FlowResult:
     res = FlowResult()
+    t_flow = time.monotonic()
     gl = gitlab_client(s)
     project, iid = require_project(s), require_mr(s)
     ctx = load_mr(gl, project, iid)
@@ -248,6 +250,11 @@ def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any =
                                         scan=scan_result.to_json() if scan_result is not None else None,
                                         overview_md=overview, dotenv=dotenv,
                                         extra={"llm_usage": llm.usage.as_dict()})
+        from .metrics import review_metrics, write_metrics
+
+        res.artifacts.append(write_metrics(s.output.dir, review_metrics(
+            review, llm.usage.as_dict(), duration_s=time.monotonic() - t_flow, project=str(project), mr_iid=iid,
+            head_sha=ctx.head_sha, model=next(iter(llm.usage.by_model), ""))))
         if review and _fails(review.max_severity(), s.output.fail_on):
             res.exit_code = 1
         if open_threads and s.review.human_threads == "fail":

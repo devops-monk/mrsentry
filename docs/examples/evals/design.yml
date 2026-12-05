@@ -1,0 +1,90 @@
+# Example eval cases. Run: mrsentry eval docs/examples/evals            (needs a model)
+#                          mrsentry eval docs/examples/evals --no-ai    (rules and secret scan only, free)
+cases:
+  - name: hard-coded password is caught
+    file_path: src/main/java/com/example/Db.java
+    via: secret
+    code: |
+      package com.example;
+
+      public class Db {
+          private static final String PASSWORD = "hunter2_Xy9!q";
+      }
+    expect:
+      find: true
+      min_severity: critical
+      rule: GEN-SEC-001
+
+  - name: python TLS verification switched off is caught by a rule
+    file_path: app/client.py
+    via: rule
+    code: |
+      import requests
+
+      def fetch(url):
+          return requests.get(url, verify=False)
+    expect:
+      find: true
+      rule: PY-008
+
+  - name: placeholder secret is left alone
+    file_path: src/main/java/com/example/Config.java
+    via: secret
+    code: |
+      package com.example;
+
+      public class Config {
+          private static final String PASSWORD = "${DB_PASSWORD}";
+      }
+    expect:
+      find: false
+
+  - name: type-string if-chain should be flagged (open/closed)
+    file_path: src/main/java/com/example/Pricing.java
+    code: |
+      package com.example;
+
+      public class Pricing {
+          public double price(String customerType, double base) {
+              if (customerType.equals("REGULAR")) {
+                  return base;
+              } else if (customerType.equals("PREMIUM")) {
+                  return base * 0.9;
+              } else if (customerType.equals("VIP")) {
+                  return base * 0.8;
+              }
+              return base;
+          }
+      }
+    expect:
+      find: true
+      min_severity: low
+      keywords: [strategy, polymorph, open, switch, if, type, extend]
+
+  - name: well-formed small class is not flagged
+    file_path: src/main/java/com/example/Money.java
+    code: |
+      package com.example;
+
+      import java.math.BigDecimal;
+      import java.util.Objects;
+
+      public final class Money {
+          private final BigDecimal amount;
+          private final String currency;
+
+          public Money(BigDecimal amount, String currency) {
+              this.amount = Objects.requireNonNull(amount);
+              this.currency = Objects.requireNonNull(currency);
+          }
+
+          public Money plus(Money other) {
+              if (!currency.equals(other.currency)) {
+                  throw new IllegalArgumentException("currency mismatch");
+              }
+              return new Money(amount.add(other.amount), currency);
+          }
+      }
+    expect:
+      find: false
+      min_severity: high

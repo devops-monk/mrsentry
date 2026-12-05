@@ -466,6 +466,24 @@ def hook_uninstall(kind: str = HookKindOpt,
     _run(go)
 
 
+@guidelines_app.command("list")
+def guidelines_list(config: str | None = ConfigOpt,
+                    repo_dir: str = typer.Option(".", "--repo-dir", help="Repository whose packs to list.")) -> None:
+    """List the active rules with their owner, version, tags and keyword triggers."""
+    def go() -> int:
+        from .guidelines import load_guidelines
+
+        s, _ = load_settings(config, repo_dir=repo_dir)
+        for g in load_guidelines(s.review.guidelines, Path(repo_dir).resolve()):
+            kind = "pattern" if g.pattern else "model"
+            meta = " ".join(x for x in [f"owner={g.owner}" if g.owner else "", f"v{g.version}" if g.version else "",
+                                        f"tags={','.join(g.tags)}" if g.tags else "",
+                                        f"keywords={','.join(g.keywords)}" if g.keywords else ""] if x)
+            typer.echo(f"{g.id:<14} {g.severity:<8} {kind:<8} {g.title}" + (f"  [{meta}]" if meta else ""))
+        return 0
+    _run(go)
+
+
 @guidelines_app.command("test")
 def guidelines_test(config: str | None = ConfigOpt,
                     repo_dir: str = typer.Option(".", "--repo-dir", help="Repository to test.")) -> None:
@@ -483,6 +501,86 @@ def guidelines_test(config: str | None = ConfigOpt,
         n = sum(1 for g in rules if g.pattern)
         typer.echo(f"{len(rules)} rule(s), {n} with a pattern, {len(problems)} problem(s)")
         return 1 if problems else 0
+    _run(go)
+
+
+@app.command("eval")
+def eval_cmd(path: str = typer.Argument(".mrsentry/evals", help="A case file or a directory of them."),
+             config: str | None = ConfigOpt,
+             no_ai: bool = typer.Option(False, "--no-ai", help="Only run cases a rule or the secret scan can decide "
+                                        "(`via: rule|secret`). No model, no cost; every one must pass."),
+             min_recall: float | None = typer.Option(None, "--min-recall", help="Fail below this share of positive "
+                                                     "cases caught (0-1). Default: report only (1.0 with --no-ai)."),
+             min_clean: float | None = typer.Option(None, "--min-clean", help="Fail below this share of clean cases "
+                                                    "left alone (0-1). Default: report only (1.0 with --no-ai)."),
+             agent: bool = typer.Option(False, "--agent/--no-agent", help="Let the reviewer use repo tools "
+                                        "(slower; cases are single files, so rarely useful)."),
+             json_out: str | None = typer.Option(None, "--json", help="Also write the results as JSON here."),
+             model: str | None = ModelOpt, verbose: bool = VerboseOpt) -> None:
+    """Score the reviewer against hand-written cases (code + what a good review must or must not flag)."""
+    def go() -> int:
+        import json as _json
+
+        from .context import make_llm
+        from .evals import load_cases, run_cases, summarize, to_markdown
+        from .review.engine import ReviewEngine
+
+        s = _settings(config, _overrides(model=model), verbose, model)
+        cases = load_cases(path)
+        cfg = s.review.model_copy(update={"concurrency": 1, "guide": False})
+        cfg.agent = cfg.agent.model_copy(update={"enabled": agent})
+        llm = None if no_ai else make_llm(s)
+
+        def make_engine(root):
+            return ReviewEngine(cfg, llm, root)  # type: ignore[arg-type]
+
+        results = run_cases(cases, make_engine, no_ai=no_ai)
+        summary = summarize(results)
+        typer.echo(to_markdown(results, summary))
+        if llm is not None:
+            summary["usage"] = llm.usage.as_dict()
+            typer.echo(f"model usage: {llm.usage.input_tokens:,} in / {llm.usage.output_tokens:,} out tokens, "
+                       f"${llm.usage.cost_usd:.4f}")
+        if json_out:
+            Path(json_out).write_text(_json.dumps({"summary": summary, "cases": [
+                {"name": r.case.name, "source": r.case.source, "passed": r.passed, "skipped": r.skipped,
+                 "reason": r.reason, "findings": r.findings, "seconds": round(r.seconds, 2)} for r in results]},
+                indent=2))
+        floor_r = min_recall if min_recall is not None else (1.0 if no_ai else 0.0)
+        floor_c = min_clean if min_clean is not None else (1.0 if no_ai else 0.0)
+        bad = (summary["recall"] is not None and summary["recall"] < floor_r) or \
+              (summary["clean"] is not None and summary["clean"] < floor_c)
+        return 1 if bad else 0
+    _run(go)
+
+
+@app.command("mcp")
+def mcp_cmd(config: str | None = ConfigOpt, model: str | None = ModelOpt, verbose: bool = VerboseOpt) -> None:
+    """Run a stdio MCP server exposing `review` and `rules`, so an IDE agent can review your branch.
+
+    Register it in your client, e.g. Claude Code: `claude mcp add mrsentry -- mrsentry mcp`.
+    """
+    def go() -> int:
+        from .mcp_server import serve
+
+        serve(_settings(config, _overrides(model=model), verbose, model))
+        return 0
+    _run(go)
+
+
+@app.command("metrics")
+def metrics_cmd(paths: list[str] = typer.Argument(..., help="mrsentry-metrics.json files or directories of them "
+                                                  "(e.g. downloaded CI artifacts)."),
+                as_json: bool = typer.Option(False, "--json", help="Print the roll-up as JSON.")) -> None:
+    """Summarise runs: time, tokens, cost, findings by severity and origin, and the rules that fire most."""
+    def go() -> int:
+        import json as _json
+
+        from .metrics import aggregate, load_runs, to_markdown
+
+        agg = aggregate(load_runs(paths))
+        typer.echo(_json.dumps(agg, indent=2) if as_json else to_markdown(agg))
+        return 0 if agg["runs"] else 1
     _run(go)
 
 

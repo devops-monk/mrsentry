@@ -69,7 +69,7 @@ def test_load_applies_the_same_severity_filter_and_ignores_as_ecr(tmp_path):
     s = Settings.model_validate({"ecr": {"min_severity": "high",
                                          "ignore": [{"id": "CVE-2023-2976", "reason": "accepted"}]}})
     scan = load_external_report(OSV, name="demo")
-    assert scan.status == "imported" and scan.source == "osv" and scan.repository == "demo"
+    assert scan.kind == "source" and scan.source == "osv" and scan.repository == "demo"
     filter_findings(scan, s.ecr)
     assert [v.id for v in scan.vulnerabilities] == ["CVE-2021-44228", "CVE-2023-0286", "CVE-2021-23337"]
     assert scan.ignored == [("CVE-2023-2976", "accepted")]
@@ -113,3 +113,13 @@ def test_fix_runs_from_an_osv_report_without_ecr(env, monkeypatch, tmp_path):  #
     res = flows.fix_flow(s, mode="existing-mr", scan_report=str(report))
     assert res.scan.source == "osv" and res.fix.verify.ok, res.fix.verify
     assert [(c.package, c.to_version) for c in res.fix.changes] == [("minimist", "0.2.4")]
+
+
+def test_kind_survives_a_report_round_trip_and_defaults_to_image():
+    from mrsentry.ecr import ScanResult
+
+    scan = load_external_report(OSV, name="demo")
+    assert scan.to_json()["kind"] == "source" and ScanResult.from_json(scan.to_json()).kind == "source"
+    legacy = scan.to_json()
+    del legacy["kind"]                      # a report written before `kind` existed was an image scan
+    assert ScanResult.from_json(legacy).kind == "image"
