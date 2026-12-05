@@ -85,7 +85,7 @@ class LLMProfile(_Model):
     api_version: str = Field("", description="Azure OpenAI API version.")
     aws_region: str = Field("", description="Bedrock region (falls back to AWS_REGION / default chain).")
     temperature: float = Field(0.1, description="Sampling temperature.")
-    max_tokens: int = Field(8192, description="Max output tokens per call.")
+    max_tokens: int = Field(16384, description="Max output tokens per call.")
     timeout_s: float = Field(180.0, description="Per-request timeout.")
     extra: dict[str, Any] = Field(default_factory=dict, description="Extra kwargs passed to litellm.completion.")
 
@@ -143,7 +143,7 @@ class ReviewConfig(_Model):
                                  "**/vendor/**", "**/*.snap", "**/*.svg", "**/*.png", "**/*.jpg"],
         description="Glob patterns of files to skip.")
     max_file_diff_lines: int = Field(1500, description="Files with larger diffs are reviewed hunk-group by hunk-group.")
-    unit_token_target: int = Field(24_000, description="Approximate input tokens per review unit (chunk size).")
+    unit_token_target: int = Field(8_000, description="Approximate input tokens per review unit (chunk size).")
     concurrency: int = Field(4, description="Parallel review units.")
     agent: AgentConfig = Field(default_factory=AgentConfig, description="Agentic tool-use settings.")
     summarizer: bool = Field(True, description="Run a critic pass that removes noise and duplicates.")

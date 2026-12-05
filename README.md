@@ -306,7 +306,7 @@ In CI, `CI_SERVER_URL`, `CI_PROJECT_ID` and `CI_MERGE_REQUEST_IID` are picked up
 | `gitlab.max_retries` | `MRSENTRY_GITLAB__MAX_RETRIES` | int | `4` | Retries on 429/5xx with exponential backoff. |
 | `gitlab.project` | `MRSENTRY_GITLAB__PROJECT` | str |  | Project id or path (group/name). Defaults to $CI_PROJECT_ID. |
 | `gitlab.mr_iid` | `MRSENTRY_GITLAB__MR_IID` | int | `0` | Merge request IID. Defaults to $CI_MERGE_REQUEST_IID. |
-| `llm.profiles` | `MRSENTRY_LLM__PROFILES` | dict | `{"default": {"model": "anthropic/claude-sonnet-4-5", "api_base": "", "api_key_env": "", "api_version": "", "aws_region": "", "temperature": 0.1, "max_tokens": 8192, "timeout_s": 180.0, "extra": {}}}` | Named model profiles. |
+| `llm.profiles` | `MRSENTRY_LLM__PROFILES` | dict | `{"default": {"model": "anthropic/claude-sonnet-4-5", "api_base": "", "api_key_env": "", "api_version": "", "aws_region": "", "temperature": 0.1, "max_tokens": 16384, "timeout_s": 180.0, "extra": {}}}` | Named model profiles. |
 | `llm.roles.review` | `MRSENTRY_LLM__ROLES__REVIEW` | str | `"default"` | Profile used for the main review pass. |
 | `llm.roles.summarize` | `MRSENTRY_LLM__ROLES__SUMMARIZE` | str | `"default"` | Profile used for the critic pass, the reviewer guide and MR description, replies in mrsentry threads, and reviewer-thread checks. |
 | `llm.roles.fix_repair` | `MRSENTRY_LLM__ROLES__FIX_REPAIR` | str | `"default"` | Profile used for repairing builds broken by dependency bumps. |
@@ -323,7 +323,7 @@ In CI, `CI_SERVER_URL`, `CI_PROJECT_ID` and `CI_MERGE_REQUEST_IID` are picked up
 | `review.include` | `MRSENTRY_REVIEW__INCLUDE` | list | `["**"]` | Glob patterns of files to review. |
 | `review.exclude` | `MRSENTRY_REVIEW__EXCLUDE` | list | `["**/*.lock", "**/package-lock.json", "**/pnpm-lock.yaml", "**/yarn.lock", "**/*.min.js", "**/*.map", "**/dist/**", "**/build/**", "**/generated/**", "**/vendor/**", "**/*.snap", "**/*.svg", "**/*.png", "**/*.jpg"]` | Glob patterns of files to skip. |
 | `review.max_file_diff_lines` | `MRSENTRY_REVIEW__MAX_FILE_DIFF_LINES` | int | `1500` | Files with larger diffs are reviewed hunk-group by hunk-group. |
-| `review.unit_token_target` | `MRSENTRY_REVIEW__UNIT_TOKEN_TARGET` | int | `24000` | Approximate input tokens per review unit (chunk size). |
+| `review.unit_token_target` | `MRSENTRY_REVIEW__UNIT_TOKEN_TARGET` | int | `8000` | Approximate input tokens per review unit (chunk size). |
 | `review.concurrency` | `MRSENTRY_REVIEW__CONCURRENCY` | int | `4` | Parallel review units. |
 | `review.agent.enabled` | `MRSENTRY_REVIEW__AGENT__ENABLED` | bool | `true` | Let the model call read-only repo tools to verify findings. |
 | `review.agent.max_steps` | `MRSENTRY_REVIEW__AGENT__MAX_STEPS` | int | `12` | Max tool-calling rounds per review unit. |

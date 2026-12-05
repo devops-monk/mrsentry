@@ -129,3 +129,26 @@ def test_engine_logs_units_and_phases(tmp_path, caplog):
     assert re.search(r"Review finished in \d+s: \d+ finding\(s\)", text)
     # the model call inside the unit is tagged with the unit it belongs to
     assert "LLM [review unit 1/1]" in text
+
+
+# ------------------------------------------------------------------------------------------------ prose fallback
+def test_prose_answer_falls_back_to_plain_json_instead_of_failing():
+    """A model that ignores the forced tool (GLM on the critic pass) is asked once more for plain JSON."""
+    seen = []
+
+    def prose_then_json(**kw):
+        seen.append(kw)
+        text = "Here is my analysis, no tool." if len(seen) == 1 else '{"answer": 7}'
+        return response(content=text)
+
+    assert llm(prose_then_json).structured("review", [], Out, tool_name="submit").answer == 7
+    assert len(seen) == 2
+
+
+def test_still_fails_when_even_the_json_retry_is_unusable():
+    import pytest
+
+    from mrsentry.llm.client import LLMError
+
+    with pytest.raises(LLMError, match="did not call submit"):
+        llm(lambda **kw: response(content="no json here")).structured("review", [], Out, tool_name="submit")

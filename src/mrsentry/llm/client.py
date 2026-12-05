@@ -303,7 +303,13 @@ class LLM:
                 except Exception as e:  # tool errors are reported back to the model, not raised
                     result = f"ERROR: {e}"
                 msgs.append({"role": "tool", "tool_call_id": call.id, "content": result})
-        raise LLMError(f"model did not call {tool_name} within {max_steps} steps")
+        # The model never produced a usable tool call (some models answer in prose even when the tool is forced).
+        # One last attempt that asks for plain JSON before giving up.
+        log.warning("model did not call %s within %d step(s); asking for plain JSON instead", tool_name, max_steps)
+        try:
+            return self._json_fallback(role, msgs, schema)
+        except LLMError as e:
+            raise LLMError(f"model did not call {tool_name} within {max_steps} steps ({e})") from e
 
     def _json_fallback(self, role: str, msgs: list[dict], schema: type[T]) -> T:
         sys = ("Respond ONLY with a JSON object matching this JSON schema, no prose:\n"
