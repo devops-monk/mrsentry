@@ -144,7 +144,8 @@ def verify(root: Path, scan: ScanResult, cfg: FixConfig, env_keep: set[str],
     remap = map_vulnerabilities(scan.app_vulns, graphs, allow_major=True)
     target_pkgs = {(m.ecosystem, m.package.lower()) for m in targets}
     remaining = sorted({f"{m.package} {m.installed}" for m in remap.mappings
-                        if (m.ecosystem, m.package.lower()) in target_pkgs and _still_vulnerable(m)})
+                        if (m.ecosystem, m.package.lower()) in target_pkgs
+                        and _still_vulnerable(m, allow_major=cfg.allow_major_upgrades)})
     failures: list[tuple[str, str, str]] = []
     managers = {(g.manager, g.project_dir) for g in graphs}
     for manager, pdir in sorted(managers):
@@ -158,13 +159,18 @@ def verify(root: Path, scan: ScanResult, cfg: FixConfig, env_keep: set[str],
     return VerifyOutcome(ok=not remaining and not failures, remaining=remaining, command_failures=failures)
 
 
-def _still_vulnerable(m: VulnMapping) -> bool:
-    """Installed version is safe if it is >= a fixed version on its own major line, or >= the highest fix."""
+def _still_vulnerable(m: VulnMapping, allow_major: bool = True) -> bool:
+    """Installed version is safe if it is >= a fixed version on its own major line, or >= the highest fix.
+
+    Without `allow_major`, a fix that exists only on a higher major is not expected of this run (it is listed as
+    not fixed in the MR), so it does not count as a failed verification."""
     from ..deps.versions import candidates
 
     cur = Ver(m.installed)
     for v in m.vulns:
         fixes = [Ver(c) for c in candidates(v.fixed_version)]
+        if not allow_major:
+            fixes = [f for f in fixes if f.major == cur.major]
         if not fixes:
             continue
         if not any(cur >= f and (cur.major == f.major or cur >= max(fixes)) for f in fixes):
