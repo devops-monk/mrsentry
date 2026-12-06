@@ -78,7 +78,7 @@
   <li>the places to <b>look at closely</b>, and why;</li>
   <li>for MRs touching at least <code>review.guide_diagram_min_files</code> files, a <b>Mermaid diagram</b> of how the changed parts fit together.</li>
 </ul>
-<p>Generating the guide costs one extra model call. If it fails, the review is posted without it. Turn it off with <code>review.guide: false</code>.</p>
+<p>Generating the guide costs one extra model call. When a ticket is linked, the requirements check is a second call, and the two run <b>at the same time</b>, so the ticket adds almost no waiting. Both read the findings the review just produced. If the guide fails, the review is posted without it. Turn it off with <code>review.guide: false</code>.</p>
 
 <h2 id="jira">Check the MR against its Jira ticket</h2>
 <p>Name the ticket (for example <code>SCRUM-5</code>) in the MR title, the source branch, the description or a commit message (<a href="#commits">see the pattern</a>). mrsentry reads the ticket and the reviewer guide gets a <b>Requirements check</b> table: each requirement of the ticket, marked met, partial, missing or unclear, with a sentence of evidence.</p>

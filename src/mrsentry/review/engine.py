@@ -284,14 +284,28 @@ class ReviewEngine:
             if result.verdict != "request_changes":
                 result.verdict = self._verdict(anchored)
         if self.cfg.guide or describe:
-            log.info("Writing the reviewer guide")
-            with call_label("reviewer guide"):
-                guide = self._guide(files, unit_summaries, result, title, description, issues, describe=describe)
+            result.findings = anchored  # the guide and the requirements check read what was found
+            log.info("Writing the reviewer guide%s", " and checking the linked ticket(s) at the same time"
+                     if issues else "")
+
+            def write_guide() -> ReviewerGuide | None:
+                with call_label("reviewer guide"):
+                    return self._guide(files, unit_summaries, result, title, description, issues, describe=describe)
+
+            def check_ticket() -> list[RequirementCheck]:
+                with call_label("requirements check"):
+                    return self.check_requirements(files, unit_summaries, result, title, issues)
+
+            # The two calls do not depend on each other, so they run side by side.
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                f_guide = pool.submit(write_guide)
+                f_reqs = pool.submit(check_ticket) if issues else None
+                guide = f_guide.result()
+                requirements = f_reqs.result() if f_reqs else []
             if guide is not None:
                 result.description = guide.mr_description.strip() if describe else ""
                 guide.mr_description = ""
-                if issues and not guide.requirements:
-                    guide.requirements = self.check_requirements(files, unit_summaries, result, title, issues, guide)
+                guide.requirements = requirements
                 result.guide = guide if self.cfg.guide else None
 
         anchored = [a for a in anchored if a.finding.severity.rank >= self.cfg.min_severity.rank
@@ -393,8 +407,7 @@ class ReviewEngine:
                                              "Leave `diagram` empty.",
                                              describe_rule=prompts.GUIDE_DESCRIBE if describe else
                                              "Leave `mr_description` empty.",
-                                             requirements_rule=prompts.GUIDE_REQUIREMENTS if issues else
-                                             "Leave `requirements` empty.")
+                                             requirements_rule="Leave `requirements` empty.")
         listing = "\n".join(f"- {f.path} (+{f.added}/-{f.removed}{', new' if f.new_file else ''}"
                              f"{', deleted' if f.deleted_file else ''})" for f in files[:150])
         found = "\n".join(f"- {a.finding.severity.value}: {a.finding.title} ({a.finding.file})"
