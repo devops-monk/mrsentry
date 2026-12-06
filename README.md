@@ -15,7 +15,7 @@
 - 👎 **Learns from reactions.** 👍/👎 on mrsentry comments in the project's recent MRs are read at the start of each run. Kinds of comments the team keeps rejecting stop being posted (below high severity only), and the reviewer is told what the team doesn't want. Nothing is stored: the MR threads are the memory.
 - 🏷️ **Labels.** The MR gets `mrsentry::looks-good`, `mrsentry::minor-issues` or `mrsentry::changes-requested`, plus `mrsentry-security` while serious security findings or image CVEs remain, so boards and filters can use them.
 - 📣 **Slack / Teams alerts.** Set `MRSENTRY_NOTIFY_WEBHOOK` to a Slack, Teams or generic JSON webhook and you're told about new critical findings and CVEs, once per issue. Scheduled scans send a digest.
-- ✍️ **Descriptions for empty MRs.** When the author left the description empty, mrsentry suggests one in the overview (What, Why, How to test). With `review.describe: fill` it fills it in, but never replaces what the author wrote.
+- ✍️ **Descriptions for empty MRs (opt-in).** Off by default. With `review.describe: suggest` mrsentry drafts one in the overview (What, Why, How to test), and with `fill` it writes it into the MR, but never replaces what the author wrote.
 - 💻 **Local review.** `mrsentry review --local` runs the same review on your branch before you push: your commits, uncommitted edits and new files against the base branch, printed in the terminal (or as JSON/Markdown). `mrsentry hook install` adds a pre-push or pre-commit hook that blocks only on findings, never because the review couldn't run.
 - 🧵 **Reviewer-thread check.** Optionally checks each open thread a person started against the code changed since the comment, and lists the ones that still look unaddressed. As a merge gate (`mrsentry threads`), it fails the job until they are fixed. It never resolves people's threads.
 - 🔐 **ECR-aware security.**
@@ -430,7 +430,7 @@ In CI, `CI_SERVER_URL`, `CI_PROJECT_ID` and `CI_MERGE_REQUEST_IID` are picked up
 | `review.feedback.min_votes` | `MRSENTRY_REVIEW__FEEDBACK__MIN_VOTES` | int | `3` | People who must reject a kind of comment before it is dropped. |
 | `review.feedback.reject_ratio` | `MRSENTRY_REVIEW__FEEDBACK__REJECT_RATIO` | float | `0.7` | Share of votes that must be 👎 before it is dropped. |
 | `review.guide` | `MRSENTRY_REVIEW__GUIDE` | bool | `true` | Add a reviewer guide (key changes, where to look) to the overview. |
-| `review.describe` | `MRSENTRY_REVIEW__DESCRIBE` | Literal | `"suggest"` | When the MR description is empty: suggest one in the overview, or fill it in (never replaces text the author wrote). |
+| `review.describe` | `MRSENTRY_REVIEW__DESCRIBE` | Literal | `"off"` | When the MR description is empty: off (default), suggest one in the overview, or fill it in (never replaces text the author wrote). |
 | `review.describe_min_chars` | `MRSENTRY_REVIEW__DESCRIBE_MIN_CHARS` | int | `30` | Descriptions shorter than this count as empty. |
 | `review.guide_diagram_min_files` | `MRSENTRY_REVIEW__GUIDE_DIAGRAM_MIN_FILES` | int | `6` | Add a Mermaid diagram to the guide when the MR touches at least this many files (0 = never). |
 | `ecr.enabled` | `MRSENTRY_ECR__ENABLED` | bool | `true` | Run the ECR vulnerability step when an image is given. |
@@ -480,6 +480,8 @@ In CI, `CI_SERVER_URL`, `CI_PROJECT_ID` and `CI_MERGE_REQUEST_IID` are picked up
 | `issues.jira_fields` | `MRSENTRY_ISSUES__JIRA_FIELDS` | list |  | Extra Jira fields to include, e.g. an acceptance-criteria custom field `customfield_10100`. |
 | `issues.max_issues` | `MRSENTRY_ISSUES__MAX_ISSUES` | int | `3` | Most linked issues fetched per MR. |
 | `issues.max_chars` | `MRSENTRY_ISSUES__MAX_CHARS` | int | `3000` | Characters kept from each issue description. |
+| `mcp.internal` | `MRSENTRY_MCP__INTERNAL` | list | `["versions", "vulnerabilities", "tickets"]` | Built-in online tools the reviewing model can call: versions = newest release of a package on Maven Central, npm or PyPI; vulnerabilities = known CVEs for one package version (OSV); tickets = read a Jira ticket. They send only package names, versions or a ticket key. Empty list turns them off. |
+| `mcp.servers` | `MRSENTRY_MCP__SERVERS` | list |  | External MCP servers whose listed tools the review can use. Org or pipeline config only, never read from the repository, because a server is a program that runs in your job. |
 | `labels.enabled` | `MRSENTRY_LABELS__ENABLED` | bool | `true` | Label the MR with the verdict (`<prefix>::looks-good`, `::minor-issues`, `::changes-requested`) and `<prefix>-security` for serious security findings or image CVEs. |
 | `labels.prefix` | `MRSENTRY_LABELS__PREFIX` | str | `"mrsentry"` | Label prefix. |
 | `labels.security` | `MRSENTRY_LABELS__SECURITY` | bool | `true` | Manage the `<prefix>-security` label. |

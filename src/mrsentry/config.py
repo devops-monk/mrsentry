@@ -128,6 +128,29 @@ class AgentConfig(_Model):
     max_tool_output_chars: int = Field(20_000, description="Truncate tool output beyond this many characters.")
 
 
+class McpServerConfig(_Model):
+    name: str = Field(..., description="Short name; its tools are shown to the model as <name>__<tool>.")
+    command: str = Field(..., description="Program that starts the MCP server on stdio, for example npx or uvx.")
+    args: list[str] = Field(default_factory=list, description="Arguments for the command.")
+    env: list[str] = Field(default_factory=list, description="Names of environment variables to pass to the server "
+                           "(values are read from the job's environment, never written in the config). GitLab and "
+                           "AWS credentials can never be passed.")
+    tools: list[str] = Field(default_factory=list, description="Tools the model may call, exact names or patterns "
+                             "such as get_*. Empty means none: nothing is exposed until you list it.")
+    timeout_s: int = Field(30, description="Timeout for one tool call.")
+
+
+class McpConfig(_Model):
+    internal: list[Literal["versions", "vulnerabilities", "tickets"]] = Field(
+        default_factory=lambda: ["versions", "vulnerabilities", "tickets"],  # type: ignore[arg-type]
+        description="Built-in online tools the reviewing model can call: versions = newest release of a package on "
+        "Maven Central, npm or PyPI; vulnerabilities = known CVEs for one package version (OSV); tickets = read a "
+        "Jira ticket. They send only package names, versions or a ticket key. Empty list turns them off.")
+    servers: list[McpServerConfig] = Field(default_factory=list, description="External MCP servers whose listed "
+                                           "tools the review can use. Org or pipeline config only, never read from "
+                                           "the repository, because a server is a program that runs in your job.")
+
+
 class ReviewConfig(_Model):
     enabled: bool = Field(True, description="Run the AI code review step.")
     categories: list[str] = Field(
@@ -173,8 +196,8 @@ class ReviewConfig(_Model):
     feedback: FeedbackConfig = Field(default_factory=FeedbackConfig, description="Learning from reactions.")
     guide: bool = Field(True, description="Add a reviewer guide (key changes, where to look) to the overview.")
     describe: Literal["off", "suggest", "fill"] = Field(
-        "suggest", description="When the MR description is empty: suggest one in the overview, or fill it in "
-        "(never replaces text the author wrote).")
+        "off", description="When the MR description is empty: off (default), suggest one in the overview, or fill it "
+        "in (never replaces text the author wrote).")
     describe_min_chars: int = Field(30, description="Descriptions shorter than this count as empty.")
     guide_diagram_min_files: int = Field(6, description="Add a Mermaid diagram to the guide when the MR touches at "
                                          "least this many files (0 = never).")
@@ -337,6 +360,7 @@ class Settings(_Model):
     ecr: ECRConfig = Field(default_factory=ECRConfig)
     fix: FixConfig = Field(default_factory=FixConfig)
     issues: IssuesConfig = Field(default_factory=IssuesConfig)
+    mcp: McpConfig = Field(default_factory=McpConfig)
     labels: LabelsConfig = Field(default_factory=LabelsConfig)
     notify: NotifyConfig = Field(default_factory=NotifyConfig)
     output: OutputConfig = Field(default_factory=OutputConfig)

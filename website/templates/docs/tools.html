@@ -16,7 +16,7 @@
   <tr><td><code>git(args)</code></td><td>Read-only git: <code>show</code>, <code>log</code>, <code>diff</code>, <code>blame</code>, <code>ls-files</code>, <code>grep</code>, <code>status</code>, <code>rev-parse</code>.</td></tr>
 </table></div>
 <ul>
-  <li><b>Read-only.</b> None of these can change a file, run a program or reach the network.</li>
+  <li><b>Read-only.</b> None of these can change a file, run a program or reach the network. Separate <a href="review.html#tools">online tools</a> (latest version, known vulnerabilities, a Jira ticket) and <a href="review.html#mcp">MCP servers you list</a> can be added; they send only package names, versions or ticket keys, and you can turn them off.</li>
   <li><b>Confined to the checkout.</b> Paths and symlinks cannot escape the repository.</li>
   <li><b>Limited.</b> <code>review.agent.max_steps</code>, <code>tool_timeout_s</code> and <code>max_tool_output_chars</code> cap how much it can do per file group. Turn the tools off with <code>review.agent.enabled: false</code>.</li>
   <li><b>Redacted.</b> Every tool result is scanned for secrets before it goes back to the model.</li>

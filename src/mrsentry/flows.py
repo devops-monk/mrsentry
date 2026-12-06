@@ -119,6 +119,7 @@ def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any =
         return res
 
     repo, temp = open_or_clone(s, ctx.project, repo_path=repo_path, mr_iid=iid)
+    kit: ToolKit | None = None
     try:
         repo.checkout_mr_head(ctx.head_sha, iid)
         fill_local_diffs(repo, ctx)
@@ -148,6 +149,8 @@ def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any =
         finally:
             if jira:
                 jira.close()
+        kit = review_tools(s)
+        res.messages += kit.errors
         res.messages += issue_notes
         review: ReviewResult | None = None
         rep: PublishReport | None = None
@@ -173,7 +176,8 @@ def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any =
         needs_desc = (s.review.describe != "off"
                       and len((mr.get("description") or "").strip()) < s.review.describe_min_chars)
         if s.review.enabled:
-            engine = ReviewEngine(s.review, llm, repo.path, head_sha=ctx.head_sha, previous_hashes=prev_hashes)
+            engine = ReviewEngine(s.review, llm, repo.path, head_sha=ctx.head_sha, previous_hashes=prev_hashes,
+                                  extra_tools=kit.tools)
             review = engine.run(ctx.files, title=mr.get("title", ""), description=mr.get("description") or "",
                                 issues="\n\n".join(i.prompt() for i in issues), rejected=fb.hints(),
                                 describe=needs_desc)
@@ -279,6 +283,8 @@ def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any =
             res.exit_code = 1
         return res
     finally:
+        if kit is not None:
+            kit.close()
         if temp:
             repo.cleanup()
         gl.close()
@@ -302,7 +308,12 @@ def local_review_flow(s: Settings, *, repo_path: str | None = None, base: str = 
     llm = make_llm(s)
     title = changes.commits[0] if changes.commits else changes.branch
     desc = "Commits on this branch:\n" + "\n".join(f"- {c}" for c in changes.commits) if changes.commits else ""
-    res.review = ReviewEngine(cfg, llm, root).run(changes.files, title=title, description=desc)
+    kit = review_tools(s)
+    try:
+        res.review = ReviewEngine(cfg, llm, root, extra_tools=kit.tools).run(changes.files, title=title,
+                                                                              description=desc)
+    finally:
+        kit.close()
     res.usage = llm.usage.as_dict()
     if _fails(res.review.max_severity(), s.output.fail_on):
         res.exit_code = 1
@@ -400,6 +411,44 @@ def latest_versions(scan, s: Settings) -> dict[str, str]:
     finally:
         reg.close()
     return out
+
+
+class ToolKit:
+    """Extra tools for the reviewing model, and whatever must be closed when the run ends."""
+
+    def __init__(self) -> None:
+        self.tools: list = []
+        self.errors: list[str] = []
+        self._closers: list = []
+
+    def close(self) -> None:
+        for c in self._closers:
+            try:
+                c()
+            except Exception as e:  # never fail a run while cleaning up
+                log.debug("tool cleanup failed: %s", e)
+
+
+def review_tools(s: Settings) -> ToolKit:
+    """The online tools and the allowlisted external MCP tools the reviewing model may call."""
+    from .mcp_client import McpBridge
+    from .steps import step
+    from .tools.online import online_tools
+
+    kit = ToolKit()
+    if not s.review.agent.enabled:
+        return kit
+    jira = jira_client(s.issues) if "tickets" in s.mcp.internal else None
+    if jira:
+        kit._closers.append(jira.close)
+    kit.tools = online_tools(s, jira)
+    bridge = McpBridge(s.mcp.servers)
+    kit._closers.append(bridge.close)
+    kit.tools += bridge.start()
+    kit.errors = bridge.errors
+    if kit.tools:
+        step("tools", "besides the read-only repo tools, the model can call: %s", ", ".join(t.name for t in kit.tools))
+    return kit
 
 
 def _log_mapping(scan, graphs) -> None:

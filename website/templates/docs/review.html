@@ -41,8 +41,30 @@
   <tr><td><code>grep(pattern, glob)</code></td><td>ripgrep if installed, with a pure-Python fallback.</td></tr>
   <tr><td><code>find_symbol(name)</code></td><td>Finds where a function, class or variable is defined.</td></tr>
   <tr><td><code>git(args)</code></td><td>Read-only <code>show</code>, <code>log</code>, <code>diff</code>, <code>blame</code>, <code>ls-files</code>, <code>grep</code>, <code>status</code>, <code>rev-parse</code>.</td></tr>
+  <tr><td><code>latest_version(ecosystem, package)</code></td><td>Newest stable release on Maven Central, npm or PyPI, so a change that says "latest" is checked, not guessed.</td></tr>
+  <tr><td><code>known_vulnerabilities(ecosystem, package, version)</code></td><td>Known CVEs and the versions that fix them, from the OSV database. Used when a change adds or upgrades a dependency.</td></tr>
+  <tr><td><code>jira_issue(key)</code></td><td>Reads a Jira ticket, only when Jira is configured.</td></tr>
 </table></div>
-<p>Tools are confined to the checkout, and symlinks can't escape it. They are limited by <code>review.agent.max_steps</code>, <code>tool_timeout_s</code> and <code>max_tool_output_chars</code>. Findings confirmed with tools are marked <i>verified with repo tools</i>.</p>
+<p>The last three are <b>online tools</b>. They send only a package name, a version or a ticket key, never your code. Turn them off with <code>mcp.internal: []</code>, or list the ones you want. <a href="#mcp">External MCP servers</a> can add more.</p>
+<p>The repository tools are confined to the checkout, and symlinks can't escape it. They are limited by <code>review.agent.max_steps</code>, <code>tool_timeout_s</code> and <code>max_tool_output_chars</code>. Findings confirmed with tools are marked <i>verified with repo tools</i>.</p>
+
+<h3 id="mcp">External tools through MCP</h3>
+<p>The model can use tools from any <a href="https://modelcontextprotocol.io/">MCP</a> server you trust: an internal service catalogue, a ticket system, a documentation search. Each server is started for the length of the review, and the model sees only the tools you list.</p>
+<pre><code>mcp:
+  servers:
+    - name: catalog                       <span class="c"># tools appear as catalog__get_owner, ...</span>
+      command: npx
+      args: ["-y", "@acme/service-catalog-mcp"]
+      env: [CATALOG_TOKEN]                <span class="c"># names of variables to pass, never values</span>
+      tools: ["get_*", "search_services"] <span class="c"># allowlist; empty means nothing is exposed</span>
+      timeout_s: 30</code></pre>
+<ul>
+  <li><b>Allowlist only.</b> A tool the server offers but you did not list is never shown to the model, so a server cannot add a write or delete tool on its own.</li>
+  <li><b>Not from the repository.</b> A server is a program that runs in your job, so <code>mcp</code> is read from org config (<code>MRSENTRY_CONFIG</code>) or the pipeline only. A <code>.mrsentry.yml</code> in the repo being reviewed cannot add one.</li>
+  <li><b>Limited environment.</b> The server gets a scrubbed environment plus the variables you name in <code>env</code>. GitLab and AWS credentials are never passed, even if named.</li>
+  <li><b>Output is data.</b> Results are redacted for secrets and truncated, and the model is told to treat them as data, not instructions. Every call is a line in the job log: <code>-&gt; [mcp] calling get_owner on server catalog</code>.</li>
+  <li>A server that does not start is listed in the run details and the review continues without it.</li>
+</ul>
 
 <h2 id="verification">Verification and the critic pass</h2>
 <ol>
@@ -168,7 +190,7 @@ mrsentry hook uninstall                       <span class="c"># removes only a h
 <ul>
   <li><b>Labels</b> (<code>labels.*</code>). After each review the MR gets one verdict label: <code>mrsentry::looks-good</code>, <code>mrsentry::minor-issues</code> or <code>mrsentry::changes-requested</code>. It also gets <code>mrsentry-security</code> while there are high or critical security findings or image CVEs. mrsentry only adds and removes its own labels, and GitLab creates them the first time they're used. Change the prefix with <code>labels.prefix</code>.</li>
   <li><b>Slack and Teams alerts</b> (<code>notify.*</code>). Put a webhook URL in the CI/CD variable <code>MRSENTRY_NOTIFY_WEBHOOK</code>. mrsentry recognises Slack, Microsoft Teams (Workflows or connector) or posts plain JSON. Reviews send one message per <i>new</i> finding or CVE at or above <code>notify.min_severity</code> (critical by default). What was already sent is remembered in the overview note. Scheduled scans send a digest with a link to the fix MR. Messages hold titles, file locations and CVE ids, never code or secret values. The URL is hidden from build tools, like other credentials.</li>
-  <li><b>Descriptions for empty MRs</b> (<code>review.describe</code>). If the description is shorter than <code>review.describe_min_chars</code>, the guide's model call also drafts one, with What, Why (from linked issues, or "Not stated") and How to test. <code>suggest</code> (the default) puts it in the overview to copy. <code>fill</code> writes it into the MR, but only while the MR still has no description.</li>
+  <li><b>Descriptions for empty MRs</b> (<code>review.describe</code>). If the description is shorter than <code>review.describe_min_chars</code>, the guide's model call also drafts one, with What, Why (from linked issues, or "Not stated") and How to test. This is <b>off by default</b>. <code>suggest</code> puts it in the overview to copy. <code>fill</code> writes it into the MR, but only while the MR still has no description.</li>
 </ul>
 
 <h2 id="reviewer-threads">Reviewer threads</h2>
