@@ -58,6 +58,17 @@
   <li><b>AI repair</b><p>If a verify command fails and <code>fix.allow_llm_repair</code> is on, the <code>fix_repair</code> model gets the failure output and sandboxed tools: read and search, plus <code>edit_file</code>, <code>write_file</code> and <code>run_shell</code> limited to <code>fix.shell_allowlist</code>. It fixes compile or test breakage caused by the upgrade, but isn't allowed to revert the upgrade. It loops up to <code>fix.max_repair_iterations</code> times, re-verifying after each attempt.</p></li>
   <li><b>Escalate</b><p>If verification still fails, a new MR opens as <b>Draft</b> with the <code>mrsentry::needs-human</code> label and the failure log attached.</p></li>
 </ol>
+<div class="callout warn"><p><b>Nothing is built until you set <code>fix.verify</code>.</b> With no command for an ecosystem, only the first step runs: the versions are re-resolved and checked. The job log says so (<code>-&gt; [verify] no build or test command is configured</code>) and the MR still shows as verified. Set a command for each ecosystem you fix. In a pipeline, a CI/CD variable is the quickest way (a map is written as JSON):</p></div>
+<div class="table-wrap"><table>
+  <tr><th>Ecosystem</th><th>CI/CD variable</th></tr>
+  <tr><td>Gradle</td><td><code>MRSENTRY_FIX__VERIFY</code> = <code>{"gradle":"gradle --no-daemon build"}</code></td></tr>
+  <tr><td>Maven</td><td><code>MRSENTRY_FIX__VERIFY</code> = <code>{"maven":"mvn -B -q verify"}</code></td></tr>
+  <tr><td>npm, pnpm, yarn</td><td><code>MRSENTRY_FIX__VERIFY</code> = <code>{"node":"npm ci &amp;&amp; npm test"}</code>, or use the key of the manager. A command with <code>&amp;&amp;</code> needs <code>sh -c '...'</code>, because commands are not run through a shell</td></tr>
+  <tr><td>Python</td><td><code>MRSENTRY_FIX__VERIFY</code> = <code>{"python":"pytest -q"}</code></td></tr>
+  <tr><td>Several at once</td><td><code>{"gradle":"gradle --no-daemon build","node":"npm test"}</code></td></tr>
+</table></div>
+<p>It can also go in your org config (<code>MRSENTRY_CONFIG</code>) as the YAML above. It is not read from the repository's own <code>.mrsentry.yml</code>, because a build command is code that runs in your pipeline. While it runs, the log shows <code>-&gt; [verify] running the project's check: ...</code> and then <code>passed</code> or <code>FAILED</code>.</p>
+
 
 <h2 id="tools">Who does what, and the AI's tools</h2>
 <p>Creating the fix MR doesn't depend on the AI. mrsentry's own code edits the manifests, regenerates lockfiles, verifies, commits, pushes and opens the MR. The model is only called when an upgrade breaks the build, and even then it can't push or talk to GitLab.</p>
