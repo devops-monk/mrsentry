@@ -1,0 +1,20 @@
+{#- "What happens in each job": one card per pipeline job, listing the components it uses, in order.
+    jobs: list of (name, trigger, steps, result)      steps: list of (component, what it does, kind)
+    kind: ""  mrsentry code     "llm"  model call     "ext"  outside service     "human"  a person -#}
+{% macro jobs(items, label) %}
+<div class="jf" role="group" aria-label="{{ label }}">
+  {% for j in items %}
+  <div class="jf-job">
+    <div class="jf-head"><b>{{ j[0] }}</b><span>{{ j[1] }}</span></div>
+    <ol>
+      {% for s in j[2] %}
+      <li><span class="jf-c {{ s[2] if s | length > 2 else '' }}">{{ s[0] }}</span> {{ s[1] }}</li>
+      {% endfor %}
+    </ol>
+    <div class="jf-out">{{ j[3] }}</div>
+  </div>
+  {% if not loop.last %}<div class="jf-arrow" aria-hidden="true">→</div>{% endif %}
+  {% endfor %}
+</div>
+<p class="jf-key"><span class="jf-c">mrsentry code</span> <span class="jf-c llm">model call</span> <span class="jf-c ext">outside service</span> <span class="jf-c human">a person</span></p>
+{% endmacro %}

@@ -1,7 +1,8 @@
 {% extends "doc.html" %}
 {% from "partials/usecase.html" import flow, refs %}
+{% from "partials/jobs.html" import jobs %}
 {% block title %}Use cases · mrsentry{% endblock %}
-{% block description %}Ten ways to use mrsentry, each with a diagram, the GitLab CI pipeline code, the command it runs, and links to its settings and detailed docs.{% endblock %}
+{% block description %}Eleven ways to use mrsentry, each with a diagram, the GitLab CI pipeline code, the command it runs, and links to its settings and detailed docs.{% endblock %}
 {% block main_class %}wide{% endblock %}
 {% block content %}
 <h1>Use cases</h1>
@@ -18,6 +19,7 @@
   <a class="card" href="#tickets"><b>8 · Check the change against its ticket</b><span>GitLab issues and Jira tickets go into the review.</span></a>
   <a class="card" href="#guidelines"><b>9 · Enforce your team's rules</b><span>Your guidelines, cited in comments; regex rules with no LLM call.</span></a>
   <a class="card" href="#alerts"><b>10 · Alert Slack or Teams</b><span>One message per new critical finding or CVE, plus a nightly digest.</span></a>
+  <a class="card" href="#full"><b>11 · Review, scan, approve and fix</b><span>Jira check, whole-repo scan, a manual approval, a fix on the MR branch, Slack.</span></a>
 </div>
 
 <div class="callout"><p><b>Before any of these:</b> mirror the mrsentry repository into your GitLab (for example <code>platform/mrsentry</code>), build its Docker image there, and add two masked CI/CD variables: <code>GITLAB_TOKEN</code> (a bot token with <code>api</code> + <code>write_repository</code>, role Developer) and the key for one LLM. See <a href="gitlab-ci.html#setup">GitLab pipelines</a> and <a href="llm.html">LLM providers</a>. The examples use <code>registry.example.com</code> and <code>gitlab.example.com</code>; swap in yours.</p></div>
@@ -32,6 +34,18 @@
   [("run", "mrsentry run mr", "clone, gather context, review, critic pass")],
   [("out", "Inline comments", "on the changed lines, with suggestions"), ("out", "Overview note", "verdict, reviewer guide, counts"), ("out", "MR labels", "mrsentry::<verdict>")],
 ], "A merge request push starts the mrsentry:review job, which runs mrsentry run mr and posts inline comments, an overview note and labels.") }}
+<h3>What happens in the job</h3>
+{{ jobs([
+  ("mrsentry:review", "runs on every push to the MR", [
+    ("GitLab API", "loads the MR, the diff, your earlier comments and the issues it names"),
+    ("Git checkout", "checks out the head commit so the whole repository is available, not only the diff"),
+    ("Secret scan + rules", "free checks with no model: hard-coded secrets and your pattern rules"),
+    ("Review engine", "sends each group of files to the model, riskiest first. The model may read other files and search the code with read-only tools", "llm"),
+    ("Verifier", "drops any finding whose quoted code is not on that line"),
+    ("Critic + guide", "a second model pass removes duplicates and writes the reviewer guide", "llm"),
+    ("Publisher", "posts inline comments and one overview note, and updates them in place on the next push", "ext")],
+   "Comments on the changed lines, an overview note, a verdict label")],
+  "The single review job and the components it uses, in order") }}
 <h3>Pipeline</h3>
 <pre><code><span class="c"># .gitlab-ci.yml of the project you want reviewed</span>
 include:
@@ -123,6 +137,22 @@ git push --no-verify                         <span class="c"># skip the hook onc
   [("job", "mrsentry:fix", "child pipeline: mrsentry fix --mode existing-mr")],
   [("out", "Commit on the MR branch", "upgrade verified with your build")],
 ], "The review job also scans the image, maps CVEs to dependencies, and generates a child pipeline that commits the upgrade to the merge request branch.") }}
+<h3>What happens in each job</h3>
+{{ jobs([
+  ("mrsentry:review", "MR pipeline, parent job", [
+    ("ECR / Inspector", "reads the image's High and Critical findings and checks they are fresh", "ext"),
+    ("Dependency mapper", "traces each CVE to the dependency in your build files that brings it in"),
+    ("Review engine", "reviews the code change as in use case 1", "llm"),
+    ("Publisher", "posts the review and a security section; writes fix-pipeline.yml")],
+   "Overview note and a generated child pipeline"),
+  ("mrsentry:fix", "child pipeline, only if something is fixable", [
+    ("Registry lookup", "asks Maven Central, npm or PyPI for the smallest version that fixes each CVE", "ext"),
+    ("Fix planner", "bumps the direct dependency, or pins a transitive one"),
+    ("Editors", "rewrites the build file and the lockfile"),
+    ("Verify", "runs your build command; if it fails, the optional repair agent may edit code", "llm"),
+    ("Git push", "pushes the commit to the MR branch and posts what was fixed and what was not")],
+   "A fix commit on the MR branch")],
+  "The review job and the generated fix job, with the components each one uses") }}
 <h3>Pipeline</h3>
 <pre><code>include:
   - project: platform/mrsentry
@@ -158,6 +188,18 @@ mrsentry fix --image orders-service --mode existing-mr --mr-url https://gitlab.e
   [("run", "mrsentry run scheduled", "scan the newest image, no code review")],
   [("out", "One fix MR", "opened, or refreshed if it exists"), ("out", "Slack/Teams digest", "if a webhook is set")],
 ], "A pipeline schedule runs mrsentry run scheduled, which scans the newest image and opens or refreshes one fix merge request.") }}
+<h3>What happens in the job</h3>
+{{ jobs([
+  ("mrsentry:fix (scheduled)", "runs from a pipeline schedule, no code review", [
+    ("OSV-Scanner / ECR", "scans the dependency files, or reads the image findings", "ext"),
+    ("Dependency mapper", "finds the dependency behind each vulnerability"),
+    ("Registry lookup", "checks the public registry for the version that fixes it, and for newer image tags", "ext"),
+    ("Fix planner + editors", "applies the smallest safe upgrades and rewrites the lockfile"),
+    ("Verify", "runs your build; marks the MR needs-human if it fails"),
+    ("GitLab API", "opens or refreshes one fix MR on a bot-owned branch", "ext"),
+    ("Notifier", "sends the MR link and the fixed / not-fixed list to Slack, Teams or a webhook", "ext")],
+   "One fix MR, kept up to date, and a chat message")],
+  "The scheduled fix job and the components it uses") }}
 <h3>Pipeline</h3>
 <pre><code>include:
   - project: platform/mrsentry
@@ -191,6 +233,15 @@ mrsentry run scheduled --image orders-service --dry-run       <span class="c"># 
   [("ext", "Amazon ECR", "rescan, or Trivy/Grype when stale")],
   [("out", "mrsentry-out/ report", "JSON, Markdown, SARIF"), ("out", "Exit 1", "with --fail-on critical")],
 ], "mrsentry ecr status and mrsentry scan read the ECR scan configuration and findings and write a report, optionally failing on critical CVEs.") }}
+<h3>What happens in the job</h3>
+{{ jobs([
+  ("mrsentry:scan", "any pipeline, no model", [
+    ("OSV-Scanner", "reads gradle.lockfile, pom.xml, package-lock.json and similar files (not your source code)", "ext"),
+    ("Dependency mapper", "marks each package direct or transitive and names the parent"),
+    ("Registry lookup", "adds the latest release, and the first fixed version, from the public registry", "ext"),
+    ("Report", "writes the table, a code-quality report and the exit code")],
+   "A vulnerability table with fixed-in versions and CVE details")],
+  "The scan job and the components it uses") }}
 <h3>Pipeline</h3>
 <pre><code>include:
   - project: platform/mrsentry
@@ -260,6 +311,16 @@ mrsentry threads --mr-url https://gitlab.example.com/group/app/-/merge_requests/
   [("run", "mrsentry run mr", "the ticket goes into the review prompt")],
   [("out", "Findings", "\"the ticket asks for X; this doesn't do it\"")],
 ], "The issues an MR closes and the Jira tickets it names are fetched and given to the reviewer, which reports where the change misses the ask.") }}
+<h3>What happens in the job</h3>
+{{ jobs([
+  ("mrsentry:review", "runs on every push to the MR", [
+    ("Ticket finder", "looks for a key like SCRUM-5 in the MR title, branch name, description and commit messages"),
+    ("Jira / GitLab issues", "reads the ticket: summary, description, acceptance criteria", "ext"),
+    ("Review engine", "reviews the code with the ticket as context, so it can say where the change misses the ask", "llm"),
+    ("Requirements check", "splits the ticket into requirements and marks each met, partial, missing or unclear. It searches the whole repository, so code merged earlier counts", "llm"),
+    ("Publisher", "adds the Requirements check table to the overview note", "ext")],
+   "Findings that cite the ticket, and a requirement-by-requirement table")],
+  "How a ticket reaches the review and what comes out") }}
 <h3>Pipeline</h3>
 <pre><code>variables:
   JIRA_URL: https://jira.example.com
@@ -329,6 +390,55 @@ variables:
 {{ refs(cmds=["run mr", "run scheduled"],
         keys=["notify.webhook_env", "notify.min_severity", "notify.review", "notify.scheduled"],
         docs=[("review.html#labels", "Labels, alerts and descriptions"), ("security.html#secrets", "How secrets are kept out")]) }}
+</section>
+
+<section class="uc">
+<h2 id="full">11 · Review, scan, approve and fix on the MR branch</h2>
+<p class="uc-when"><b>Use it when</b> you want one pipeline on every merge request that checks the change against its Jira ticket, lists the vulnerable dependencies of the whole repository, and lets a person approve an automatic fix that is pushed to the same branch and announced in Slack.</p>
+{{ jobs([
+  ("build", "MR pipeline", [
+    ("Your build tool", "compiles and tests the change")],
+   "Pass or fail"),
+  ("mrsentry:review", "MR pipeline, automatic", [
+    ("Ticket finder + Jira", "reads SCRUM-5 (or your key) named in the title, branch, description or commits", "ext"),
+    ("Review engine", "reviews the change against the ticket and the whole repository", "llm"),
+    ("OSV-Scanner + mapper", "scans every dependency file in the repository and traces each CVE to the dependency that brings it in", "ext"),
+    ("Registry lookup", "finds the fixed version and the latest release", "ext"),
+    ("Publisher", "one overview note: findings, Requirements check, vulnerability table", "ext")],
+   "Overview note on the MR"),
+  ("mrsentry:fix", "MR pipeline, manual: press play", [
+    ("Approver", "a person reads the overview and presses play", "human"),
+    ("Fix planner + editors", "upgrades the dependencies and rewrites the lockfile"),
+    ("Verify", "runs the build; reports what is still vulnerable"),
+    ("Git push", "pushes one commit to the MR's own branch, with a Mrsentry-Fix trailer"),
+    ("Notifier", "sends the MR link and the fixed / not-fixed list to Slack", "ext")],
+   "Fix commit on the branch, a note on the MR, a Slack message"),
+  ("next pipeline", "starts because of the fix commit", [
+    ("GitLab rules", "sees the Mrsentry-Fix trailer and skips review and fix, so nothing runs twice"),
+    ("Your build tool", "builds the fixed branch")],
+   "Only the build runs")],
+  "The four jobs of the full setup and the components each one uses") }}
+<h3>Pipeline</h3>
+<pre><code>mrsentry:review:
+  rules:
+    <span class="c"># skip mrsentry's own fix commit</span>
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" &amp;&amp; $CI_COMMIT_MESSAGE =~ /Mrsentry-Fix:/'
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    - mrsentry review --source-scan
+
+mrsentry:fix:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" &amp;&amp; $CI_COMMIT_MESSAGE =~ /Mrsentry-Fix:/'
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: manual                  <span class="c"># the approval</span>
+  allow_failure: true
+  script:
+    - mrsentry fix --source-scan --mode existing-mr --no-llm-repair</code></pre>
+<p>Masked variables: <code>GITLAB_TOKEN</code>, your model key, <code>JIRA_URL</code>, <code>JIRA_USER</code>, <code>JIRA_API_TOKEN</code> and <code>MRSENTRY_NOTIFY_WEBHOOK</code>. GitLab only passes <i>protected</i> variables to protected branches, so leave the Jira ones unprotected or protect your feature branches. Name the ticket as described in <a href="review.html#commits">How to name the ticket</a>. <code>--no-llm-repair</code> keeps the fix job free of model calls.</p>
+<p>See what each step logs in <a href="how-it-works.html#logs">Reading the job log</a>.</p>
 </section>
 
 <h2 id="combine">Combining them</h2>

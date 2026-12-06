@@ -103,6 +103,10 @@ def osv_source_scan(root: Path, *, auto_install: bool = True, timeout: int = 900
             raise MrsentryError("osv-scanner not found: run `mrsentry tools install osv-scanner`")
         exe = str(install_osv())
     cmd = [exe, "scan", "source", "-r", "--format", "json", str(root)]
+    from .steps import step
+    step("scan", "OSV-Scanner reads the dependency files under %s (lockfiles and manifests such as gradle.lockfile, "
+         "pom.xml, package-lock.json). No LLM is used and no source code is uploaded: it only looks up package "
+         "versions in the OSV vulnerability database.", root)
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired as e:
@@ -111,6 +115,8 @@ def osv_source_scan(root: Path, *, auto_install: bool = True, timeout: int = 900
         log.warning("osv-scanner found nothing to scan under %s (no lockfiles or manifests it understands). "
                     "Gradle projects need a gradle.lockfile.", root)
         return {"results": []}
+    step("scan", "OSV-Scanner finished (exit %d: %s)", p.returncode,
+         "vulnerabilities found" if p.returncode == 1 else "clean" if p.returncode == 0 else "error")
     if p.returncode not in (0, 1):
         raise MrsentryError(f"osv-scanner failed (exit {p.returncode}): {(p.stderr or p.stdout).strip()[-500:]}")
     try:

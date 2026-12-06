@@ -385,6 +385,10 @@ def latest_versions(scan, s: Settings) -> dict[str, str]:
     out: dict[str, str] = {}
     if not pkgs:
         return out
+    from .steps import step
+
+    step("registry", "checking public registries (no LLM) for the newest release of %d vulnerable package(s), "
+         "because a model's own knowledge of versions is out of date", len(pkgs[:60]))
     reg = Registry(s.fix.registry_mirrors, timeout=8.0)
     try:
         for eco, pkg in pkgs[:60]:
@@ -396,6 +400,33 @@ def latest_versions(scan, s: Settings) -> dict[str, str]:
     finally:
         reg.close()
     return out
+
+
+def _log_mapping(scan, graphs) -> None:
+    from .steps import step
+
+    step("map", "build files read: %s", ", ".join(sorted({g.manifest for g in graphs})) or "none found")
+    m = scan.mapping
+    for x in m.mappings:
+        from .deps.versions import Ver
+
+        fixed = sorted({c for v in x.vulns for c in (v.fixed_version or "").replace(" ", "").split(",") if c},
+                       key=Ver)
+        more = f" (+{len(fixed) - 4} more)" if len(fixed) > 4 else ""
+        fixed = fixed[:4]
+        if x.direct:
+            where = "a direct dependency"
+        elif x.paths:
+            where = "pulled in by " + " > ".join(n.name for n in x.paths[0][:-1][-2:]) if len(x.paths[0]) > 1 \
+                else "a transitive dependency"
+        else:
+            where = "transitive (parent not traced)"
+        step("map", "%s %s: %d vulnerabilit(ies) (%s), %s; fixed in %s; chosen target: %s%s", x.package,
+             x.installed, len(x.vulns), ", ".join(x.ids[:3]), where,
+             (", ".join(fixed) + more) if fixed else "no fixed version known",
+             x.target_version or "none", f" ({x.note})" if x.note else "")
+    for x in m.unmapped:
+        step("map", "%s %s: not found in any build file (%s)", x.package, x.installed, x.note)
 
 
 def scan_and_map(s: Settings, repo_root: Path | None, image: str | None = None, scan_report: str | None = None,
@@ -415,6 +446,7 @@ def scan_and_map(s: Settings, repo_root: Path | None, image: str | None = None, 
         graphs, notes = discover(repo_root, env_keep=set(s.fix.build_env_passthrough))
         scan.mapping = map_vulnerabilities(scan.vulnerabilities, graphs, allow_major=s.fix.allow_major_upgrades)
         scan.mapping.notes += notes
+        _log_mapping(scan, graphs)
     if s.ecr.lookup_latest:
         scan.latest = latest_versions(scan, s)
         if repo_root is not None:

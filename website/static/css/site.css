@@ -690,3 +690,22 @@ section.alt .fm-chip { background: var(--bg-elev); }
   .install-bar { font-size: 13px; padding-right: 64px; }
   .install-bar code { white-space: pre-wrap; overflow-wrap: anywhere; }
 }
+
+/* "What happens in each job" cards */
+.jf { display: flex; align-items: stretch; gap: 10px; margin: 14px 0 6px; overflow-x: auto; padding-bottom: 6px; }
+.jf-job { flex: 1 1 260px; min-width: 240px; background: var(--bg-alt); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.jf-head { display: flex; flex-direction: column; gap: 2px; }
+.jf-head b { font-family: var(--mono, ui-monospace, monospace); font-size: 13.5px; }
+.jf-head span { font-size: 12px; color: var(--text-3); }
+.jf-job ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 7px; font-size: 13.5px; }
+.jf-job li::marker { color: var(--text-3); font-size: 12px; }
+.jf-out { margin-top: auto; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 12.5px; color: var(--text-2); }
+.jf-arrow { align-self: center; font-size: 22px; color: var(--text-3); flex: 0 0 auto; }
+.jf-c { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); white-space: nowrap; }
+.jf-c.llm { background: color-mix(in srgb, #7d7aff 20%, transparent); color: #6a67f0; }
+.jf-c.ext { background: color-mix(in srgb, #30a46c 18%, transparent); color: #208a58; }
+.jf-c.human { background: color-mix(in srgb, #f59e0b 22%, transparent); color: #b45309; }
+.jf-key { display: flex; gap: 8px; flex-wrap: wrap; font-size: 12px; margin: 4px 0 14px; }
+@media (max-width: 760px) { .jf { flex-direction: column; overflow: visible; } .jf-arrow { transform: rotate(90deg); } }

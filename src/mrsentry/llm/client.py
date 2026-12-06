@@ -27,6 +27,8 @@ from pydantic import BaseModel, ValidationError
 
 from ..config import LLMConfig, LLMProfile
 from ..errors import LLMError
+from ..steps import short
+from ..steps import step as say
 
 log = logging.getLogger(__name__)
 
@@ -298,10 +300,15 @@ class LLM:
                         msgs.append({"role": "tool", "tool_call_id": call.id,
                                      "content": f"Validation error, fix and call {tool_name} again:\n{e}"[:4000]})
                         continue
+                args = _loads(raw_args)
                 try:
-                    result = tools.call(name, _loads(raw_args)) if tools else f"unknown tool {name}"
+                    result = tools.call(name, args) if tools else f"unknown tool {name}"
                 except Exception as e:  # tool errors are reported back to the model, not raised
                     result = f"ERROR: {e}"
+                say("llm", "tool call by the model: %s(%s) -> %s", name,
+                     ", ".join(f"{k}={short(v, 60)}" for k, v in (args or {}).items()),
+                     f"error: {short(result, 80)}" if str(result).startswith("ERROR")
+                     else f"{len(str(result)):,} chars")
                 msgs.append({"role": "tool", "tool_call_id": call.id, "content": result})
         # The model never produced a usable tool call (some models answer in prose even when the tool is forced).
         # One last attempt that asks for plain JSON before giving up.

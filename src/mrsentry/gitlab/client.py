@@ -140,6 +140,9 @@ class GitLabClient:
     def mr_discussions(self, project: str | int, iid: int) -> list[dict]:
         return self.paginate(f"/projects/{project_ref(project)}/merge_requests/{iid}/discussions")
 
+    def mr_commits(self, project: str | int, iid: int) -> list[dict]:
+        return self.paginate(f"/projects/{project_ref(project)}/merge_requests/{iid}/commits", max_pages=3)
+
     def mr_closes_issues(self, project: str | int, iid: int) -> list[dict]:
         return self.paginate(f"/projects/{project_ref(project)}/merge_requests/{iid}/closes_issues")
 

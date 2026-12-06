@@ -9,6 +9,7 @@ from functools import lru_cache
 import httpx
 
 from ..deps.versions import Ver
+from ..steps import step
 
 log = logging.getLogger(__name__)
 
@@ -74,6 +75,11 @@ def npm_satisfies(spec: str, version: str) -> bool:
     return False
 
 
+def _clean(url: str) -> str:
+    """A mirror URL may carry credentials (https://user:pass@host): never print them."""
+    return re.sub(r"//[^/@]+@", "//", url)
+
+
 class Registry:
     def __init__(self, mirrors: dict[str, str] | None = None, timeout: float = 20.0):
         self.base = {**DEFAULTS, **{k: v.rstrip("/") for k, v in (mirrors or {}).items()}}
@@ -83,6 +89,7 @@ class Registry:
     def _get_json(self, url: str) -> dict | None:
         try:
             r = self.http.get(url, headers={"Accept": "application/json"})
+            step("registry", "GET %s -> HTTP %d", _clean(url), r.status_code)
             return r.json() if r.status_code == 200 else None
         except (httpx.HTTPError, ValueError) as e:
             log.debug("registry lookup failed %s: %s", url, e)
@@ -92,12 +99,18 @@ class Registry:
     def _get_text(self, url: str) -> str | None:
         try:
             r = self.http.get(url)
+            step("registry", "GET %s -> HTTP %d", _clean(url), r.status_code)
             return r.text if r.status_code == 200 else None
         except httpx.HTTPError:
             return None
 
     def latest(self, ecosystem: str, package: str) -> str | None:
         """The newest stable release of a package on its public registry, or None if it cannot be found."""
+        v = self._latest(ecosystem, package)
+        step("registry", "%s (%s): newest stable release is %s", package, ecosystem, v or "not found")
+        return v
+
+    def _latest(self, ecosystem: str, package: str) -> str | None:
         b = self.base.get(ecosystem)
         if not b:
             return None
@@ -122,16 +135,21 @@ class Registry:
     def parent_upgrade(self, ecosystem: str, parent: str, parent_version: str, child: str, child_target: str,
                        allow_major: bool, max_candidates: int = 25) -> str | None:
         """Smallest newer version of `parent` whose dependency on `child` admits `child_target`."""
+        step("registry", "looking for the smallest newer %s (now %s) whose dependency on %s allows %s", parent,
+             parent_version, child, child_target)
+        found: str | None = None
         try:
             if ecosystem == "npm":
-                return self._npm_parent(parent, parent_version, child, child_target, allow_major, max_candidates)
-            if ecosystem == "pypi":
-                return self._pypi_parent(parent, parent_version, child, child_target, allow_major, max_candidates)
-            if ecosystem == "maven":
-                return self._maven_parent(parent, parent_version, child, child_target, allow_major, max_candidates)
+                found = self._npm_parent(parent, parent_version, child, child_target, allow_major, max_candidates)
+            elif ecosystem == "pypi":
+                found = self._pypi_parent(parent, parent_version, child, child_target, allow_major, max_candidates)
+            elif ecosystem == "maven":
+                found = self._maven_parent(parent, parent_version, child, child_target, allow_major, max_candidates)
         except Exception as e:
             log.debug("parent upgrade lookup failed: %s", e)
-        return None
+        step("registry", "%s: %s", parent, f"upgrade to {found} also fixes {child}" if found else
+             f"no newer version fixes {child}, so {child} will be pinned instead")
+        return found
 
     def _newer(self, versions: list[str], current: str, allow_major: bool, n: int) -> list[str]:
         cur = Ver(current)

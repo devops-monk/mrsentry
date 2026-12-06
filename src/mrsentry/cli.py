@@ -61,9 +61,20 @@ ModelOpt = typer.Option(None, "--model", help="Override llm.profiles.default.mod
 VerboseOpt = typer.Option(False, "--verbose", "-v", help="Debug logging.")
 
 
+class _Fmt(logging.Formatter):
+    """Step lines ("[scan] ...") are printed as they are; other lines keep the level and logger name."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        if record.name == "mrsentry.steps":
+            return "-> " + record.getMessage()
+        return super().format(record)
+
+
 def _setup_logging(level: str, verbose: bool) -> None:
     logging.basicConfig(level=logging.DEBUG if verbose else getattr(logging, level.upper(), logging.INFO),
                         format="%(levelname)s %(name)s: %(message)s", stream=sys.stderr)
+    for h in logging.getLogger().handlers:
+        h.setFormatter(_Fmt("%(levelname)s %(name)s: %(message)s"))
     for noisy in ("httpx", "httpcore", "LiteLLM", "litellm", "botocore", "urllib3", "boto3"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 

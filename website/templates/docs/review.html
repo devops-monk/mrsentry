@@ -81,7 +81,7 @@
 <p>Generating the guide costs one extra model call. If it fails, the review is posted without it. Turn it off with <code>review.guide: false</code>.</p>
 
 <h2 id="jira">Check the MR against its Jira ticket</h2>
-<p>Name the ticket (for example <code>SCRUM-5</code>) in the MR title, the source branch or the description. mrsentry reads the ticket and the reviewer guide gets a <b>Requirements check</b> table: each requirement of the ticket, marked met, partial, missing or unclear, with a sentence of evidence.</p>
+<p>Name the ticket (for example <code>SCRUM-5</code>) in the MR title, the source branch, the description or a commit message (<a href="#commits">see the pattern</a>). mrsentry reads the ticket and the reviewer guide gets a <b>Requirements check</b> table: each requirement of the ticket, marked met, partial, missing or unclear, with a sentence of evidence.</p>
 <div class="table-wrap"><table>
   <tr><th>Setting</th><th>What to put there</th></tr>
   <tr><td><code>JIRA_URL</code> (or <code>issues.jira_url</code>)</td><td>Your Jira site, for example <code>https://yourcompany.atlassian.net</code></td></tr>
@@ -97,6 +97,39 @@
   <li><b>It is a judgement, not a proof.</b> The check reads findings and searches code. It does not run the code, so a ✅ is a good sign and humans still decide.</li>
 </ul>
 <p>Ticket text is sent to your model after secrets are redacted. Turn it off with <code>issues.enabled: false</code>.</p>
+
+<h3 id="commits">How to name the ticket</h3>
+<p>mrsentry looks for a Jira key (capital letters, a dash, a number, like <code>SCRUM-5</code>) in four places and uses every ticket it finds. Name it in at least one, and ideally in all of them:</p>
+<div class="table-wrap"><table>
+  <tr><th>Where</th><th>Pattern</th><th>Example</th></tr>
+  <tr><td>Branch name</td><td><code>&lt;type&gt;/&lt;KEY&gt;-short-description</code></td><td><code>feature/SCRUM-5-order-management</code></td></tr>
+  <tr><td>MR title</td><td>the same shape as a commit subject</td><td><code>feat(SCRUM-5): create, pay and cancel orders</code></td></tr>
+  <tr><td>MR description</td><td>a line that says what it does</td><td><code>Implements SCRUM-5.</code></td></tr>
+  <tr><td>Commit messages</td><td>Conventional Commits (Angular style), key in the scope or the footer</td><td><code>feat(SCRUM-5): add cancel order</code></td></tr>
+</table></div>
+<p>Write commit messages in the <a href="https://www.conventionalcommits.org/">Conventional Commits</a> (Angular) shape, so they are easy to read, search and release from:</p>
+<pre><code>&lt;type&gt;(&lt;scope&gt;): &lt;subject&gt;
+
+&lt;body: what and why, optional&gt;
+
+&lt;footer: Refs: SCRUM-5, optional&gt;</code></pre>
+<div class="table-wrap"><table>
+  <tr><th>Type</th><th>Use it for</th><th>Example</th></tr>
+  <tr><td><code>feat</code></td><td>A new feature</td><td><code>feat(SCRUM-5): add cancel order</code></td></tr>
+  <tr><td><code>fix</code></td><td>A bug fix</td><td><code>fix(SCRUM-5): reject cancelling a shipped order</code></td></tr>
+  <tr><td><code>test</code></td><td>Adding or fixing tests</td><td><code>feat(test): adding test cases</code> or <code>test(SCRUM-5): cover the cancel rules</code></td></tr>
+  <tr><td><code>refactor</code></td><td>Restructuring with no behaviour change</td><td><code>refactor(orders): extract a payment port</code></td></tr>
+  <tr><td><code>docs</code>, <code>style</code>, <code>perf</code></td><td>Docs, formatting, speed</td><td><code>docs(SCRUM-5): describe the order states</code></td></tr>
+  <tr><td><code>build</code>, <code>ci</code>, <code>chore</code></td><td>Build files, pipeline, upkeep</td><td><code>ci: pin mrsentry</code></td></tr>
+  <tr><td><code>revert</code></td><td>Undo an earlier commit</td><td><code>revert: feat(SCRUM-5): add cancel order</code></td></tr>
+</table></div>
+<ul>
+  <li><b>Put the key in the scope</b> when the commit belongs to one ticket: <code>feat(SCRUM-5): ...</code>. When the scope is a module name, as in <code>feat(test): adding test cases</code>, put the key in the footer: <code>Refs: SCRUM-5</code>.</li>
+  <li><b>Subject:</b> imperative, lower case, no full stop at the end, 72 characters or fewer. A <code>!</code> after the scope (<code>feat(api)!:</code>) or a <code>BREAKING CHANGE:</code> footer marks a breaking change.</li>
+  <li><b>One ticket per MR</b> gives the cleanest Requirements check. If an MR names several tickets, each one is read and all are listed, up to <code>issues.max_issues</code>.</li>
+  <li>mrsentry's own fix commits use the same shape: <code>fix(security): remediate 18 vulnerabilities in my-service</code>, with a <code>Mrsentry-Fix:</code> trailer that lets your pipeline skip a second review.</li>
+  <li>Only keys whose project prefix is in <code>issues.jira_projects</code> are looked up when you set that list. Words such as <code>CVE-2021-44228</code> or <code>UTF-8</code> are never treated as tickets.</li>
+</ul>
 
 <h2 id="replies">Replies in mrsentry threads</h2>
 <p>If the last note in an open mrsentry thread is from a person, the next run answers it (<code>review.replies</code>, at most <code>review.max_replies</code> per run). The model sees the thread, the code when the comment was written, the changes since, and the current code. It then picks one of three outcomes:</p>

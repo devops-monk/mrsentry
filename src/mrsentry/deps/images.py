@@ -14,6 +14,7 @@ from pathlib import Path
 
 import httpx
 
+from ..steps import step
 from .versions import Ver
 
 log = logging.getLogger(__name__)
@@ -145,6 +146,7 @@ def check_images(images: list[ImageUpdate], *, allow_major: bool = False, timeou
                 im.note = "not checked (too many images)"
                 continue
             if im.repo not in cache:
+                step("images", "checking the registry for newer tags of %s (now %s)", im.repo, im.tag)
                 try:
                     first = im.repo.split("/", 1)[0]
                     if "." in first or ":" in first:        # a registry host such as ghcr.io or quay.io
@@ -160,6 +162,7 @@ def check_images(images: list[ImageUpdate], *, allow_major: bool = False, timeou
                 im.note = "not checked (registry needs a login or could not be reached)"
                 continue
             im.newer = newest_tag(im.tag, tags, allow_major=allow_major)
+            step("images", "%s:%s -> %s", im.repo, im.tag, im.newer or "already the newest of its flavour")
     return images
 
 

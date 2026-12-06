@@ -177,3 +177,20 @@ def test_requirements_fallback_call(monkeypatch):
 
     got = eng.check_requirements([], [], R(), "SCRUM-5", "SCRUM-5 ticket")
     assert got[0].status == "missing"
+
+
+def test_jira_key_from_commit_message(monkeypatch):
+    from mrsentry.config import IssuesConfig
+    from mrsentry.issues import linked_issues
+
+    class GL:
+        def mr_closes_issues(self, *a):
+            return []
+
+        def mr_commits(self, *a):
+            return [{"title": "feat(SCRUM-5): add cancel order", "message": "feat(SCRUM-5): add cancel order"}]
+
+    cfg = IssuesConfig(gitlab=False)
+    _, notes = linked_issues(cfg, GL(), 1, {"iid": 1, "title": "Add cancel", "source_branch": "x", "description": ""},
+                             jira=None)
+    assert any("SCRUM-5" in n for n in notes)

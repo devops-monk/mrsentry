@@ -111,7 +111,12 @@ def linked_issues(cfg: IssuesConfig, gl: GitLabClient, project_id: int | str, mr
                                        (i.get("description") or "")[:cfg.max_chars], "gitlab"))
         except Exception as e:
             notes.append(f"could not read linked GitLab issues: {str(e)[:160]}")
-    keys = jira_keys(cfg, mr.get("title", ""), mr.get("source_branch", ""), mr.get("description") or "")
+    try:  # commit messages such as "feat(SCRUM-5): add cancel" name the ticket too
+        commits = "\n".join(f"{c.get('title', '')}\n{c.get('message') or ''}"
+                            for c in gl.mr_commits(project_id, mr["iid"]))
+    except Exception:
+        commits = ""
+    keys = jira_keys(cfg, mr.get("title", ""), mr.get("source_branch", ""), mr.get("description") or "", commits)
     if keys and jira is None:
         what = "JIRA_API_TOKEN" if cfg.jira_url else "issues.jira_url (or JIRA_URL), JIRA_USER and JIRA_API_TOKEN"
         notes.append(f"Jira ticket(s) {', '.join(keys[:3])} are named in this MR, but Jira is not configured: set "

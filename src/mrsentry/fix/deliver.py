@@ -11,6 +11,7 @@ from ..errors import GitError, GitLabError, HeadMovedError
 from ..gitlab import GitLabClient
 from ..repo import Repo
 from ..report.security import scan_markdown
+from ..steps import step
 from . import FixResult
 from .outcome import build_outcome, outcome_markdown
 
@@ -113,6 +114,7 @@ def deliver_new_mr(gl: GitLabClient, project: dict, repo: Repo, res: FixResult, 
     repo.git("checkout", "-q", "-B", branch)
     res.commit_sha = repo.commit(commit_message(res, scan), res.changed_files, cfg.commit_author_name,
                                  cfg.commit_author_email)
+    step("deliver", "committed %s and pushing branch %s (a branch owned by mrsentry)", res.commit_sha[:10], branch)
     repo.push(f"HEAD:refs/heads/{branch}", force=True)  # bot-owned branch
     pid = project["id"]
     existing = gl.list_mrs(pid, state="opened", source_branch=branch)
@@ -158,6 +160,7 @@ def deliver_existing_mr(gl: GitLabClient, project: dict, mr: dict, repo: Repo, r
         return url
     res.commit_sha = repo.commit(commit_message(res, scan), res.changed_files, cfg.commit_author_name,
                                  cfg.commit_author_email)
+    step("deliver", "committed %s and pushing it to the MR's own branch %s", res.commit_sha[:10], source)
     try:
         repo.push(f"HEAD:refs/heads/{source}")
     except GitError as e:

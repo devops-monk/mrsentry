@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 
 from .config import NotifyConfig, Severity
+from .steps import step
 
 log = logging.getLogger(__name__)
 
@@ -148,6 +149,7 @@ def notify(cfg: NotifyConfig, alert: Alert | None, *, transport: httpx.BaseTrans
         return ""
     try:
         send(url, alert, timeout=cfg.timeout_s, transport=transport)
+        step("notify", "sent the message to your %s webhook", kind_of(url))
         n = len(alert.lines) or sum(len(ls) for _, ls in alert.sections)
         return f"sent a {kind_of(url)} notification ({n} item(s))"
     except httpx.HTTPError as e:  # the message may contain the URL, which is the credential

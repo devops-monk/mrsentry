@@ -18,6 +18,7 @@ from ..ecr import ScanResult
 from ..errors import FixError, LLMError
 from ..llm import LLM
 from ..review.prompts import REPAIR_SYSTEM
+from ..steps import step
 from ..tools import Sandbox, build_tools, isolation
 from . import editors
 from .editors import Change
@@ -86,6 +87,8 @@ def plan(mapping: MappingResult, cfg: FixConfig, registry: Registry | None) -> l
         change: Change | None = None
         if n in g.direct:
             change = Change(n.name, n.version, m.target_version, "direct", m.ids)
+            step("plan", "%s is a direct dependency: raise it from %s to %s (the smallest version that fixes %s)",
+                 n.name, n.version, m.target_version, ", ".join(m.ids[:3]))
         elif cfg.strategy == "prefer-direct-upgrade" and registry is not None and m.paths:
             parents = {p[0] for p in m.paths if len(p) >= 2}
             bumps: list[Change] = []
@@ -99,7 +102,12 @@ def plan(mapping: MappingResult, cfg: FixConfig, registry: Registry | None) -> l
             if bumps:
                 for b in bumps:
                     _merge(grp.changes, b)
+                    step("plan", "raise the direct dependency %s from %s to %s, which brings in a fixed %s",
+                         b.package, b.from_version, b.to_version, n.name)
                 continue
+        if change is None:
+            step("plan", "%s is transitive: pin it from %s to %s so the build resolves the fixed version",
+                 n.name, n.version, m.target_version)
         change = change or Change(n.name, n.version, m.target_version, "pin", m.ids)
         _merge(grp.changes, change)
     return [g for g in groups.values() if g.changes]
@@ -147,15 +155,22 @@ def verify(root: Path, scan: ScanResult, cfg: FixConfig, env_keep: set[str],
                         if (m.ecosystem, m.package.lower()) in target_pkgs
                         and _still_vulnerable(m, allow_major=cfg.allow_major_upgrades)})
     failures: list[tuple[str, str, str]] = []
+    step("verify", "re-reading the build files: %s", f"still vulnerable: {', '.join(remaining)}" if remaining
+         else "every targeted package now resolves to a fixed version")
     managers = {(g.manager, g.project_dir) for g in graphs}
     for manager, pdir in sorted(managers):
         cmd = cfg.verify.get(manager) or (cfg.verify.get("node") if manager in ("npm", "yarn", "pnpm") else None) \
             or (cfg.verify.get("python") if manager in ("poetry", "uv", "pip") else None)
         if not cmd:
             continue
+        step("verify", "running the project's check: `%s` (in %s)", cmd, pdir or ".")
         p = editors.run(shlex.split(cmd), root / pdir, env_keep, timeout=cfg.verify_timeout_s)
+        step("verify", "`%s` %s", cmd, "passed" if p.returncode == 0 else f"FAILED (exit {p.returncode})")
         if p.returncode != 0:
             failures.append((cmd, pdir, (p.stdout + p.stderr)[-6000:]))
+    if not any(cfg.verify.get(m) or cfg.verify.get("node") or cfg.verify.get("python") for m, _ in managers):
+        step("verify", "no build or test command is configured (fix.verify), so only the dependency versions "
+             "were checked")
     return VerifyOutcome(ok=not remaining and not failures, remaining=remaining, command_failures=failures)
 
 
@@ -225,6 +240,8 @@ def repair(root: Path, llm: LLM, cfg: FixConfig, outcome: VerifyOutcome, changes
     for i in range(cfg.max_repair_iterations):
         rerun = ("Re-run the failing command with run_shell to confirm." if shell_ok else
                  "run_shell is unavailable; verification is re-run for you when you finish.")
+        step("repair", "attempt %d/%d: asking the LLM to repair the failing build; it may read files and edit code "
+             "inside the checkout (every tool call is logged below)", i + 1, cfg.max_repair_iterations)
         user = (f"Dependency upgrades applied:\n{change_list}\n\nVerification failed (attempt {i + 1}/"
                 f"{cfg.max_repair_iterations}):\n{failures[-12000:]}\n\nFix the code so verification passes. "
                 f"{rerun}")
@@ -273,7 +290,10 @@ def run_fix(root: Path, scan: ScanResult, s: Settings, llm: LLM | None) -> FixRe
             registry.close()
     for grp in groups:
         try:
+            step("edit", "editing %s: %s", grp.graph.manifest,
+                 "; ".join(f"{c.package} {c.from_version} -> {c.to_version}" for c in grp.changes))
             files = apply_group(root, grp, env_keep)
+            step("edit", "changed files: %s", ", ".join(files))
             res.applied.append((grp, files))
             res.changed_files += [f for f in files if f not in res.changed_files]
         except FixError as e:
