@@ -190,6 +190,13 @@ def review_flow(s: Settings, *, repo_path: str | None = None, scan_result: Any =
             merged_hashes = {**prev.get("diff_hashes", {}), **review.diff_hashes}
             review.diff_hashes = merged_hashes
             _carry_forward(review, prev, publisher)
+            if review.guide is not None and issues and any(why == UNCHANGED for _, why in review.skipped_files):
+                # An incremental run only re-read the changed files, but the ticket is about the whole MR: judge it
+                # again from every finding (carried ones included) and the earlier description of the change.
+                old = ReviewerGuide.model_validate(prev["guide"]) if prev.get("guide") else review.guide
+                review.guide.requirements = engine.check_requirements(
+                    ctx.files, [prev.get("summary") or review.summary], review, mr.get("title", ""),
+                    "\n\n".join(i.prompt() for i in issues), old) or review.guide.requirements
             if review.guide is None and not review.reviewed_files and prev.get("guide"):
                 review.guide = ReviewerGuide.model_validate(prev["guide"])  # nothing re-reviewed: keep the old one
             if needs_desc and not review.description and not review.reviewed_files:

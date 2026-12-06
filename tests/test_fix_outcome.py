@@ -171,5 +171,5 @@ def test_requirements_fallback_call(monkeypatch):
     class R:
         findings: list = []
 
-    got = eng._requirements([], [], R(), "SCRUM-5", "SCRUM-5 ticket")
+    got = eng.check_requirements([], [], R(), "SCRUM-5", "SCRUM-5 ticket")
     assert got[0].status == "missing"

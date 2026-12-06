@@ -291,7 +291,7 @@ class ReviewEngine:
                 result.description = guide.mr_description.strip() if describe else ""
                 guide.mr_description = ""
                 if issues and not guide.requirements:
-                    guide.requirements = self._requirements(files, unit_summaries, result, title, issues, guide)
+                    guide.requirements = self.check_requirements(files, unit_summaries, result, title, issues, guide)
                 result.guide = guide if self.cfg.guide else None
 
         anchored = [a for a in anchored if a.finding.severity.rank >= self.cfg.min_severity.rank
@@ -421,7 +421,7 @@ class ReviewEngine:
         guide.diagram = clean_mermaid(guide.diagram) if want_diagram else ""
         return guide
 
-    def _requirements(self, files: list[FileDiff], summaries: list[str], result: ReviewResult, title: str,
+    def check_requirements(self, files: list[FileDiff], summaries: list[str], result: ReviewResult, title: str,
                       issues: str, guide: ReviewerGuide | None = None) -> list[RequirementCheck]:
         """A focused second ask: models often skip an optional field in the big guide call."""
         listing = "\n".join(f"- {f.path}" for f in files[:150])
