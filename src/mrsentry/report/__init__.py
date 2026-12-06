@@ -41,8 +41,11 @@ def guide_markdown(g) -> str:
                       "so code merged earlier counts. Not a line-by-line trace: "
                       "a ✅ is a good sign, not a proof.</sub>", ""]
     if g.diagram:
+        note = ["<sub>Blue boxes are classes this MR changes, dashed boxes are existing classes they connect to. "
+                "Solid arrows: extends, creates, uses. Dashed arrow: implements. Read from the code.</sub>", ""] \
+            if "classDef changed" in g.diagram else []
         lines += ["<details><summary>How the changed parts fit together</summary>", "", "```mermaid", g.diagram,
-                  "```", "", "</details>", ""]
+                  "```", "", *note, "</details>", ""]
     return "\n".join(lines).rstrip()
 
 

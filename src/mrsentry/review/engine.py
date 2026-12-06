@@ -21,6 +21,7 @@ from ..llm import LLM, BudgetExceeded
 from ..llm.client import call_label
 from ..tools import Sandbox, build_tools
 from . import prompts
+from .classgraph import java_class_diagram
 from .context import enclosing_blocks, estimate_tokens, imports_of, language_of, repo_conventions
 from .schema import CriticOutput, Finding, RequirementCheck, RequirementList, ReviewerGuide, ReviewOutput
 from .secrets import RedactingTools, redact, scan_diff
@@ -410,8 +411,14 @@ class ReviewEngine:
                description: str, issues: str, *, describe: bool = False) -> ReviewerGuide | None:
         n = self.cfg.guide_diagram_min_files
         want_diagram = bool(n) and len(files) >= n
+        drawn = ""
+        if want_diagram:  # a Java class diagram comes from the code itself; the model draws it only for other languages
+            try:
+                drawn = java_class_diagram(self.root, [f.path for f in files])
+            except Exception as e:  # a diagram is a bonus; never fail the guide over it
+                log.debug("class diagram skipped: %s", e)
         system = prompts.GUIDE_SYSTEM.format(language=self.cfg.language,
-                                             diagram_rule=prompts.GUIDE_DIAGRAM if want_diagram else
+                                             diagram_rule=prompts.GUIDE_DIAGRAM if want_diagram and not drawn else
                                              "Leave `diagram` empty.",
                                              describe_rule=prompts.GUIDE_DESCRIBE if describe else
                                              "Leave `mr_description` empty.",
@@ -439,7 +446,7 @@ class ReviewEngine:
             return None
         guide.key_changes = guide.key_changes[:6]
         guide.review_focus = guide.review_focus[:4]
-        guide.diagram = clean_mermaid(guide.diagram) if want_diagram else ""
+        guide.diagram = drawn or (clean_mermaid(guide.diagram) if want_diagram else "")
         return guide
 
     def check_requirements(self, files: list[FileDiff], summaries: list[str], result: ReviewResult, title: str,
