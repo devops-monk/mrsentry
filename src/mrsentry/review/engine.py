@@ -21,7 +21,7 @@ from ..llm import LLM, BudgetExceeded
 from ..llm.client import call_label
 from ..tools import Sandbox, build_tools
 from . import prompts
-from .classgraph import java_class_diagram
+from .classgraph import class_diagram
 from .context import enclosing_blocks, estimate_tokens, imports_of, language_of, repo_conventions
 from .schema import CriticOutput, Finding, RequirementCheck, RequirementList, ReviewerGuide, ReviewOutput
 from .secrets import RedactingTools, redact, scan_diff
@@ -412,9 +412,9 @@ class ReviewEngine:
         n = self.cfg.guide_diagram_min_files
         want_diagram = bool(n) and len(files) >= n
         drawn = ""
-        if want_diagram:  # a Java class diagram comes from the code itself; the model draws it only for other languages
+        if want_diagram:  # Java, TypeScript, Python: drawn from the code. Other languages: drawn by the model
             try:
-                drawn = java_class_diagram(self.root, [f.path for f in files])
+                drawn = class_diagram(self.root, [f.path for f in files])
             except Exception as e:  # a diagram is a bonus; never fail the guide over it
                 log.debug("class diagram skipped: %s", e)
         system = prompts.GUIDE_SYSTEM.format(language=self.cfg.language,
