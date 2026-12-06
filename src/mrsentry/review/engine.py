@@ -440,12 +440,24 @@ class ReviewEngine:
                   "Use the change description and the review findings as evidence: a finding that says a "
                   "requirement is absent means missing; a finding that shows it is violated (for example a "
                   "hard-coded credential) means missing or partial; a described behaviour that matches the "
-                  "requirement means met. Use unclear only when nothing given speaks to it.")
+                  "requirement means met. Use unclear only when nothing given speaks to it. The repository is "
+                  "checked out with read-only tools (grep, find_symbol, read_file): a requirement may already be "
+                  "done by code merged earlier, outside this MR, so search the whole repository before marking "
+                  "it missing, and name the file when you find it. Say in the evidence whether it was found in "
+                  "this MR or already in the repository.")
+        tools: RedactingTools | None = None
+        steps = 1
+        if self.cfg.agent.enabled:
+            sb = Sandbox(self.root, max_output_chars=self.cfg.agent.max_tool_output_chars,
+                         timeout_s=self.cfg.agent.tool_timeout_s)
+            tools = RedactingTools(build_tools(sb, {"read"}))
+            steps = self.cfg.agent.max_steps + 1
         try:
             out = self.llm.structured("summarize", [{"role": "system", "content": system},
                                                     {"role": "user", "content": redact(user)}],
                                       RequirementList, tool_name="submit_requirements",
-                                      tool_description="Submit the requirement check.")
+                                      tool_description="Submit the requirement check.",
+                                      tools=tools, max_steps=steps)
         except Exception as e:  # optional: never fail a review over it
             log.warning("requirements check skipped: %s", e)
             return []

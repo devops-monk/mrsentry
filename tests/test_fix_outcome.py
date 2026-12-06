@@ -167,6 +167,10 @@ def test_requirements_fallback_call(monkeypatch):
 
     eng = ReviewEngine.__new__(ReviewEngine)
     eng.llm = FakeLLM()
+    from mrsentry.config import ReviewConfig
+    eng.cfg = ReviewConfig()
+    eng.cfg.agent.enabled = False
+    eng.root = None
 
     class R:
         findings: list = []

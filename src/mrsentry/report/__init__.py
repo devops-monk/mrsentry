@@ -37,8 +37,9 @@ def guide_markdown(g) -> str:
         lines += ["### 📋 Requirements check", "", "| Requirement | Status | Evidence |", "|---|---|---|"]
         lines += [f"| {_esc(r.requirement)} | {icon.get(r.status, r.status)} | {_esc(r.evidence)} |"
                   for r in g.requirements]
-        lines += ["", "<sub>Judged from the file summaries and findings, not a line-by-line trace. "
-                      "A ✅ is a good sign, not a proof.</sub>", ""]
+        lines += ["", "<sub>Judged from this MR's findings and a search of the whole repository, "
+                      "so code merged earlier counts. Not a line-by-line trace: "
+                      "a ✅ is a good sign, not a proof.</sub>", ""]
     if g.diagram:
         lines += ["<details><summary>How the changed parts fit together</summary>", "", "```mermaid", g.diagram,
                   "```", "", "</details>", ""]
